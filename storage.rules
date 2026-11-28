@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Room photos uploaded by owners under rooms/{ownerId}/{roomId}/{fileName}
+    match /rooms/{ownerId}/{roomId}/{fileName} {
+      // Any authenticated user can view room photos
+      allow read: if request.auth != null;
+
+      // Only the listing owner can upload or replace image files up to 10 MB
+      allow create, update: if request.auth != null
+                            && request.auth.uid == ownerId
+                            && request.resource != null
+                            && request.resource.size <= 10 * 1024 * 1024
+                            && request.resource.contentType.matches('image/.*');
+
+      // Only the listing owner can delete their uploaded photos
+      allow delete: if request.auth != null
+                    && request.auth.uid == ownerId;
+    }
+
+    // Default deny for all other paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

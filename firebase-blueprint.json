@@ -1,0 +1,192 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered user, owner, or administrator profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching document ID." },
+        "name": { "type": "string", "description": "Display name (1-80 chars)." },
+        "phone": { "type": "string", "description": "Contact phone number (0-20 chars)." },
+        "email": { "type": "string", "description": "Email address (0-120 chars)." },
+        "role": { "type": "string", "enum": ["USER", "OWNER", "ADMIN"], "description": "Account role." },
+        "preferredLanguage": { "type": "string", "enum": ["EN", "TE", "BOTH"], "description": "Bilingual display preference." },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "BLOCKED"], "description": "Moderation status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "name", "phone", "email", "role", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Trusted administrator UID registry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Rental room or property listing in Mancherial.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerPhone": { "type": "string" },
+        "ownerVerified": { "type": "boolean" },
+        "title": { "type": "string" },
+        "roomType": { "type": "string" },
+        "locality": { "type": "string" },
+        "address": { "type": "string" },
+        "tenantPreference": { "type": "string" },
+        "monthlyRent": { "type": "integer" },
+        "advanceAmount": { "type": "integer" },
+        "depositRefundable": { "type": "boolean" },
+        "maintenance": { "type": "integer" },
+        "electricityCharges": { "type": "string" },
+        "waterFacility": { "type": "string" },
+        "roomSize": { "type": "string" },
+        "bedrooms": { "type": "integer" },
+        "bathrooms": { "type": "integer" },
+        "furnishing": { "type": "string" },
+        "parking": { "type": "string" },
+        "facilities": { "type": "array" },
+        "description": { "type": "string" },
+        "images": { "type": "array" },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "availableFrom": { "type": "string" },
+        "availabilityStatus": { "type": "string", "enum": ["AVAILABLE", "BOOKED"] },
+        "approvalStatus": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED", "BLOCKED"] },
+        "featured": { "type": "boolean" },
+        "viewCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "ownerName", "ownerPhone", "ownerVerified", "title", "roomType",
+        "locality", "address", "tenantPreference", "monthlyRent", "advanceAmount",
+        "depositRefundable", "maintenance", "electricityCharges", "waterFacility",
+        "roomSize", "bedrooms", "bathrooms", "furnishing", "parking", "facilities",
+        "description", "images", "latitude", "longitude", "availableFrom",
+        "availabilityStatus", "approvalStatus", "featured", "viewCount", "createdAt", "updatedAt"
+      ]
+    },
+    "Favourite": {
+      "title": "Favourite",
+      "description": "User saved room bookmark.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "roomId", "createdAt"]
+    },
+    "Enquiry": {
+      "title": "Enquiry",
+      "description": "Tenant enquiry sent to a room owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhone": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "roomId": { "type": "string" },
+        "roomTitle": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["NEW", "CONTACTED", "CLOSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userPhone", "ownerId", "roomId", "roomTitle", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User report flagging a fake or problematic room listing.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "roomId": { "type": "string" },
+        "roomTitle": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "RESOLVED", "DISMISSED"] },
+        "adminAction": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reporterName", "roomId", "roomTitle", "reason", "details", "status", "adminAction", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification for approvals, enquiries, bookings, or announcements.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["APPROVAL", "REJECTION", "ENQUIRY", "BOOKED", "NEW_LISTING", "ANNOUNCEMENT"] },
+        "roomId": { "type": "string" },
+        "readStatus": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "readStatus", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application settings managed by administrators.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string" },
+        "appNotice": { "type": "string" },
+        "localities": { "type": "array" },
+        "roomCategories": { "type": "array" },
+        "promoBanners": { "type": "array" },
+        "maintenanceMode": { "type": "boolean" },
+        "supportPhone": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "appNotice", "localities", "roomCategories", "promoBanners", "maintenanceMode", "supportPhone", "supportEmail", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User, owner, and admin account profiles."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Trusted administrator UIDs."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Room rental listings in Mancherial."
+    },
+    "/favourites/{favouriteId}": {
+      "schema": { "$ref": "#/entities/Favourite" },
+      "description": "User favourite room bookmarks."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/Enquiry" },
+      "description": "Enquiries sent by tenants to owners."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Listing reports submitted by users for admin moderation."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User and broadcast notifications."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Admin-managed app settings, localities, categories, and notices."
+    }
+  }
+}

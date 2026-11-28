@@ -1,0 +1,6 @@
+{
+  "name": "Mancherial To-Let",
+  "description": "Vacant rooms and rentals in Mancherial direct from owners, with Telugu and English bilingual support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

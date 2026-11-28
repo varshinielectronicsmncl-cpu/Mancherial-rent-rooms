@@ -1,0 +1,73 @@
+package com.example.util
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import com.google.firebase.Timestamp
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+fun formatInr(amount: Long): String {
+    val formatter = NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN"))
+    return "₹${formatter.format(amount)}"
+}
+
+fun formatPostedDate(timestamp: Timestamp?): String {
+    val date = timestamp?.toDate() ?: return "Just now"
+    val sdf = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+    return sdf.format(date)
+}
+
+fun buildDialUriString(phone: String): String? {
+    val clean = phone.replace(Regex("[^0-9+]"), "")
+    return if (clean.isBlank()) null else "tel:$clean"
+}
+
+fun buildWhatsAppUrlString(phone: String, roomTitle: String): String? {
+    val digits = phone.filter { it.isDigit() }
+    if (digits.isBlank()) return null
+    val international = if (digits.length == 10) "91$digits" else digits
+    val message = java.net.URLEncoder.encode(
+        "Hello! I saw your room \"$roomTitle\" on Mancherial To-Let. Is it available?",
+        "UTF-8"
+    ).replace("+", "%20")
+    return "https://wa.me/$international?text=$message"
+}
+
+fun dialPhone(context: Context, phone: String) {
+    val uriString = buildDialUriString(phone)
+    if (uriString == null) {
+        Toast.makeText(context, "Phone number unavailable", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(Intent.ACTION_DIAL, Uri.parse(uriString))
+    runCatching { context.startActivity(intent) }.onFailure {
+        Toast.makeText(context, "No dialer app found", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun openWhatsApp(context: Context, phone: String, roomTitle: String) {
+    val url = buildWhatsAppUrlString(phone, roomTitle)
+    if (url == null) {
+        Toast.makeText(context, "WhatsApp number unavailable", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    runCatching { context.startActivity(intent) }.onFailure {
+        Toast.makeText(context, "Could not open WhatsApp", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun openGoogleMaps(context: Context, lat: Double, lng: Double, label: String) {
+    val encodedLabel = Uri.encode(label)
+    val geoUri = Uri.parse("geo:$lat,$lng?q=$lat,$lng($encodedLabel)")
+    val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
+    runCatching { context.startActivity(mapIntent) }.onFailure {
+        val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)) }.onFailure {
+            Toast.makeText(context, "No Maps app found", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
