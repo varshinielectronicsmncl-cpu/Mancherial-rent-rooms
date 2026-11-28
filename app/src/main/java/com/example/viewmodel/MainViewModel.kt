@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AuthManager
 import com.example.data.PhotoStorageDataSource
 import com.example.data.RoomDataSource
+import com.example.data.StorageRepository
 import com.example.data.unwrapFirestoreException
 import com.example.model.AccountStatus
 import com.example.model.AppLanguage
@@ -280,14 +281,22 @@ class MainViewModel(
                     onProgress = { _uploadProgress.value = it }
                 )
                 _uploadProgress.value = null
-                uploadRes.onSuccess { urls ->
-                    finalImages.addAll(urls)
+                uploadRes.onSuccess { encodedPhotos ->
+                    finalImages.addAll(encodedPhotos)
                 }.onFailure { err ->
                     _isSubmitting.value = false
                     _snackbarMessage.value =
-                        "Photo upload failed (${err.localizedMessage ?: "Ensure Firebase Storage is enabled in Firebase Console"}). You can still submit without new photos."
+                        "Photo processing failed (${err.localizedMessage ?: "Please try fewer or smaller photos"})."
                     return@launch
                 }
+            }
+
+            val totalImageChars = finalImages.take(10).sumOf { it.length }
+            if (totalImageChars > StorageRepository.MAX_TOTAL_FIRESTORE_IMAGE_CHARS) {
+                _isSubmitting.value = false
+                _snackbarMessage.value =
+                    "Total photo size is too large for one listing. Please remove 1-2 photos and try again."
+                return@launch
             }
 
             val canActAsAdmin = isAdminEditor && isAdminUser.value
@@ -514,6 +523,54 @@ class MainViewModel(
             _isSubmitting.value = false
             res.onSuccess { _snackbarMessage.value = "App settings saved" }
                 .onFailure { _snackbarMessage.value = it.message ?: "Failed to save settings" }
+        }
+    }
+
+    fun adminUpdateHeroBanner(imageUri: Uri?) {
+        if (!isAdminUser.value) {
+            _snackbarMessage.value = "Admin authorization required."
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            if (imageUri == null) {
+                applyHeroBannerEncoded("")
+                return@launch
+            }
+            val encodedRes = storageRepository.uploadRoomPhotos(currentUserId, "hero_banner", listOf(imageUri)) {}
+            val encoded = encodedRes.getOrNull()?.firstOrNull()
+            if (encoded.isNullOrBlank()) {
+                _isSubmitting.value = false
+                _snackbarMessage.value = encodedRes.exceptionOrNull()?.message ?: "Could not process selected wallpaper"
+                return@launch
+            }
+            applyHeroBannerEncoded(encoded)
+        }
+    }
+
+    internal fun adminApplyHeroBannerEncoded(encoded: String) {
+        if (!isAdminUser.value) {
+            _snackbarMessage.value = "Admin authorization required."
+            return
+        }
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            applyHeroBannerEncoded(encoded)
+        }
+    }
+
+    private suspend fun applyHeroBannerEncoded(encoded: String) {
+        if (encoded.length > 400_000) {
+            _isSubmitting.value = false
+            _snackbarMessage.value = "Selected wallpaper is too large. Try another photo."
+            return
+        }
+        val saveRes = repository.adminUpdateSettings(appSettings.value.copy(heroBannerImage = encoded))
+        _isSubmitting.value = false
+        saveRes.onSuccess {
+            _snackbarMessage.value = if (encoded.isBlank()) "Default home wallpaper restored!" else "Home wallpaper updated live!"
+        }.onFailure {
+            _snackbarMessage.value = it.message ?: "Failed to update wallpaper"
         }
     }
 

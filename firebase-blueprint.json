@@ -144,6 +144,7 @@
       "properties": {
         "appName": { "type": "string" },
         "appNotice": { "type": "string" },
+        "heroBannerImage": { "type": "string" },
         "localities": { "type": "array" },
         "roomCategories": { "type": "array" },
         "promoBanners": { "type": "array" },

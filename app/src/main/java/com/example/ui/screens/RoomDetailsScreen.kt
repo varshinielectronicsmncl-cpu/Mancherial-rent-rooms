@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,12 +60,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.util.decodeRoomImageModel
 import com.example.i18n.Strings
 import com.example.model.AppLanguage
 import com.example.model.RoomAvailability
 import com.example.model.RoomListing
 import com.example.ui.components.AvailabilityBadge
 import com.example.ui.components.MancherialGradientHeader
+import com.example.ui.components.PhysicalInspectionDisclaimerCard
 import com.example.ui.components.RentBadge
 import com.example.ui.components.RoomLocationMapCard
 import com.example.ui.components.StatusChip
@@ -174,8 +177,10 @@ fun RoomDetailsScreen(
                     if (room.images.isNotEmpty()) {
                         val pagerState = rememberPagerState(pageCount = { room.images.size })
                         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                            val photoSource = room.images[page]
+                            val imageModel = remember(photoSource) { decodeRoomImageModel(photoSource) }
                             AsyncImage(
-                                model = room.images[page],
+                                model = imageModel,
                                 contentDescription = "Room photo ${page + 1}",
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
@@ -422,6 +427,8 @@ fun RoomDetailsScreen(
                     }
                 }
             }
+
+            PhysicalInspectionDisclaimerCard(language = language)
 
             Spacer(Modifier.height(16.dp))
         }

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -72,6 +73,7 @@ import com.example.ui.theme.RentBadgeGradientBrush
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TealContainer
 import com.example.ui.theme.TealDark
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.VioletPrimary
 import com.example.util.formatInr
 
@@ -483,6 +485,46 @@ fun GoogleSignInButton(
                 text = text,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+fun PhysicalInspectionDisclaimerCard(
+    language: AppLanguage,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = AmberContainer,
+        shape = RoundedCornerShape(18.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("physical_inspection_disclaimer")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = AmberPending,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = Strings.physicalInspectionTitle.get(language),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+            }
+            Text(
+                text = Strings.physicalInspectionNote.compact(language),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextPrimary
             )
         }
     }

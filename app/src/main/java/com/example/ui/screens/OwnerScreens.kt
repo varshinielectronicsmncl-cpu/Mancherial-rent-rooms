@@ -76,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.util.decodeRoomImageModel
 import com.example.i18n.Strings
 import com.example.model.AppLanguage
 import com.example.model.AppSettings
@@ -529,12 +530,23 @@ fun AddOrEditRoomScreen(
         availabilityStatus: RoomAvailability
     ) -> Unit
 ) {
-    val localities = settings.localities.ifEmpty { listOf("Mancherial") }
+    val baseLocalities = settings.localities.ifEmpty { listOf("Mancherial", "ACC") }
+    val customAreaOption = "Custom Area (Type)"
+    val localities = baseLocalities + customAreaOption
     val categories = settings.roomCategories.ifEmpty { listOf("1BHK") }
 
+    val initialLocalityIsPreset = editingRoom == null || baseLocalities.any { it.equals(editingRoom.locality, ignoreCase = true) }
     var title by remember(editingRoom) { mutableStateOf(editingRoom?.title ?: "") }
     var roomType by remember(editingRoom) { mutableStateOf(editingRoom?.roomType ?: categories.first()) }
-    var locality by remember(editingRoom) { mutableStateOf(editingRoom?.locality ?: localities.first()) }
+    var locality by remember(editingRoom) {
+        mutableStateOf(
+            if (initialLocalityIsPreset) (editingRoom?.locality ?: baseLocalities.first())
+            else customAreaOption
+        )
+    }
+    var customLocality by remember(editingRoom) {
+        mutableStateOf(if (initialLocalityIsPreset) "" else editingRoom.locality)
+    }
     var address by remember(editingRoom) { mutableStateOf(editingRoom?.address ?: "") }
     var rentText by remember(editingRoom) { mutableStateOf(editingRoom?.monthlyRent?.toString() ?: "") }
     var advanceText by remember(editingRoom) { mutableStateOf(editingRoom?.advanceAmount?.toString() ?: "0") }
@@ -662,9 +674,10 @@ fun AddOrEditRoomScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             existingImages.forEach { url ->
+                                val existingModel = remember(url) { decodeRoomImageModel(url) }
                                 Box(modifier = Modifier.size(92.dp)) {
                                     AsyncImage(
-                                        model = url,
+                                        model = existingModel,
                                         contentDescription = "Existing room photo",
                                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
                                         contentScale = ContentScale.Crop
@@ -708,7 +721,7 @@ fun AddOrEditRoomScreen(
 
                     if (uploadProgress != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Uploading photos: ${(uploadProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                            Text("Saving photos: ${(uploadProgress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
                             LinearProgressIndicator(progress = { uploadProgress }, modifier = Modifier.fillMaxWidth())
                         }
                     }
@@ -740,13 +753,23 @@ fun AddOrEditRoomScreen(
                             options = localities,
                             onSelected = { newLoc ->
                                 locality = newLoc
-                                if (editingRoom == null) {
+                                if (newLoc != customAreaOption && editingRoom == null) {
                                     val c = coordsForLocality(newLoc)
                                     lat = c.first
                                     lng = c.second
                                 }
                             },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (locality == customAreaOption) {
+                        OutlinedTextField(
+                            value = customLocality,
+                            onValueChange = { customLocality = it },
+                            label = { Text("Enter Area Name * (e.g. Mancherial, ACC)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("custom_locality_input")
                         )
                     }
 
@@ -962,6 +985,8 @@ fun AddOrEditRoomScreen(
                 }
             }
 
+            com.example.ui.components.PhysicalInspectionDisclaimerCard(language = language)
+
             Button(
                 onClick = {
                     val rent = rentText.toLongOrNull() ?: 0L
@@ -969,8 +994,10 @@ fun AddOrEditRoomScreen(
                     val maint = maintenanceText.toLongOrNull() ?: 0L
                     val beds = bedroomsText.toLongOrNull() ?: 1L
                     val baths = bathroomsText.toLongOrNull() ?: 1L
+                    val resolvedLocality = if (locality == customAreaOption) customLocality.trim() else locality
                     when {
                         title.trim().length < 3 -> formError = "Room title must be at least 3 characters."
+                        resolvedLocality.length < 2 -> formError = "Please enter the area / locality name (e.g. Mancherial, ACC)."
                         address.trim().length < 5 -> formError = "Please enter the full address (min 5 chars)."
                         rent < 500L -> formError = "Monthly rent must be at least ₹500."
                         ownerName.trim().isEmpty() -> formError = "Owner name is required."
@@ -985,7 +1012,7 @@ fun AddOrEditRoomScreen(
                                 ownerPhone,
                                 title,
                                 roomType,
-                                locality,
+                                resolvedLocality,
                                 address,
                                 tenantPref,
                                 rent,

@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.util.decodeRoomImageModel
 import com.example.i18n.Strings
 import com.example.model.AppLanguage
 import com.example.model.RoomAvailability
@@ -98,8 +100,9 @@ fun RoomListingCard(
             ) {
                 val mainPhoto = room.images.firstOrNull()
                 if (!mainPhoto.isNullOrBlank()) {
+                    val imageModel = remember(mainPhoto) { decodeRoomImageModel(mainPhoto) }
                     AsyncImage(
-                        model = mainPhoto,
+                        model = imageModel,
                         contentDescription = room.title,
                         modifier = Modifier.fillMaxWidth().height(190.dp),
                         contentScale = ContentScale.Crop,

@@ -8,6 +8,7 @@ import com.example.model.AccountStatus
 import com.example.model.AppLanguage
 import com.example.model.AppNotification
 import com.example.model.AppSettings
+import com.example.model.DEFAULT_LOCALITIES
 import com.example.model.EnquiryItem
 import com.example.model.EnquiryStatus
 import com.example.model.FavouriteItem
@@ -21,9 +22,14 @@ import com.example.model.RoomSortOption
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.UserRole
+import com.example.model.coordsForLocality
+import com.example.i18n.Strings
 import com.example.util.buildDialUriString
+import com.example.util.buildWhatsAppDirectUrlString
 import com.example.util.buildWhatsAppUrlString
+import com.example.util.decodeRoomImageModel
 import com.example.util.formatInr
+import java.util.Base64
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.WorkspaceMode
 import kotlinx.coroutines.CoroutineScope
@@ -333,6 +339,28 @@ class MancherialAppVerificationTest {
         assertTrue(wa12.startsWith("https://wa.me/919876543210?text="))
 
         assertNull(buildWhatsAppUrlString("", "Room"))
+
+        val directAdminWa = buildWhatsAppDirectUrlString(
+            phone = "9908156230",
+            customMessage = "Hello LED PROJECTS, this is Mancherial To-Let Admin contacting you."
+        )!!
+        assertTrue(directAdminWa.startsWith("https://wa.me/919908156230?text="))
+        assertTrue(directAdminWa.contains("Mancherial%20To-Let%20Admin"))
+        assertNull(buildWhatsAppDirectUrlString("   ", "Hello"))
+    }
+
+    @Test
+    fun physicalInspectionDisclaimer_containsBothLanguagesAndOwnerRenterResponsibility() {
+        val en = Strings.physicalInspectionNote.get(AppLanguage.EN)
+        val te = Strings.physicalInspectionNote.get(AppLanguage.TE)
+        val both = Strings.physicalInspectionNote.compact(AppLanguage.BOTH)
+
+        assertTrue(en.contains("physically", ignoreCase = true))
+        assertTrue(en.contains("Room Owner", ignoreCase = true))
+        assertTrue(en.contains("Renter", ignoreCase = true))
+        assertTrue(te.contains("Physical"))
+        assertTrue(te.contains("బాధ్యత"))
+        assertTrue(both.contains(en) && both.contains(te))
     }
 
     @Test
@@ -415,6 +443,89 @@ class MancherialAppVerificationTest {
         adminVm.adminToggleUserBlock(backend.users.value.first())
         advanceUntilIdle()
         assertEquals(AccountStatus.BLOCKED, backend.users.value.first().statusEnum)
+    }
+
+    @Test
+    fun oversizedPhotos_rejectedGracefullyBeforeFirestoreWrite() = runTest(testDispatcher) {
+        val backend = InMemoryMancherialBackend()
+        val storage = FakePhotoStorage()
+        val ownerVm = MainViewModel(backend.asUser("owner_1"), storage, "owner_1", false)
+        attachCoreCollectors(ownerVm)
+        advanceUntilIdle()
+
+        val hugeChunk = "data:image/jpeg;base64," + "A".repeat(450_000)
+        var submitted = false
+        ownerVm.submitRoomWithPhotos(
+            existingRoomId = null,
+            existingImageUrls = listOf(hugeChunk, hugeChunk),
+            newPhotoUris = emptyList(),
+            ownerName = "Owner",
+            ownerPhone = "+919876543210",
+            title = "Oversized Test Room",
+            roomType = "1BHK",
+            locality = "R.P. Road",
+            address = "Main Road, Mancherial",
+            tenantPreference = "Family",
+            monthlyRent = 4500L,
+            advanceAmount = 9000L,
+            depositRefundable = true,
+            maintenance = 0L,
+            electricityCharges = "Meter",
+            waterFacility = "24x7",
+            roomSize = "500 sq.ft",
+            bedrooms = 1L,
+            bathrooms = 1L,
+            furnishing = "Unfurnished",
+            parking = "Bike",
+            facilities = emptyList(),
+            description = "Test",
+            latitude = 18.87,
+            longitude = 79.44,
+            availableFrom = "Immediate",
+            availabilityStatus = RoomAvailability.AVAILABLE
+        ) { submitted = true }
+        advanceUntilIdle()
+
+        assertFalse(submitted)
+        assertTrue(ownerVm.snackbarMessage.value?.contains("too large") == true)
+        assertTrue(backend.rooms.value.isEmpty())
+    }
+
+    @Test
+    fun decodeRoomImageModel_decodesDataUriAndPreservesUrls() {
+        val sampleBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4, 5)
+        val b64 = Base64.getEncoder().encodeToString(sampleBytes)
+        val dataUri = "data:image/jpeg;base64,$b64"
+
+        val decoded = decodeRoomImageModel(dataUri)
+        assertTrue(decoded is ByteArray)
+        assertTrue(sampleBytes.contentEquals(decoded as ByteArray))
+
+        val httpsUrl = "https://example.com/room.jpg"
+        assertEquals(httpsUrl, decodeRoomImageModel(httpsUrl))
+    }
+
+    @Test
+    fun adminUpdateHeroBanner_andDefaultAccLocality_workAsExpected() = runTest(testDispatcher) {
+        assertTrue(DEFAULT_LOCALITIES.contains("Mancherial"))
+        assertTrue(DEFAULT_LOCALITIES.contains("ACC"))
+        val accCoords = coordsForLocality("ACC")
+        assertTrue(accCoords.first > 18.0 && accCoords.second > 79.0)
+
+        val backend = InMemoryMancherialBackend()
+        val storage = FakePhotoStorage()
+        val adminVm = MainViewModel(backend.asUser("admin_1"), storage, "admin_1", true)
+        backgroundScope.launch { adminVm.appSettings.collect {} }
+        attachCoreCollectors(adminVm)
+        advanceUntilIdle()
+
+        adminVm.adminApplyHeroBannerEncoded("data:image/jpeg;base64,hero_banner_sample")
+        advanceUntilIdle()
+        assertEquals("data:image/jpeg;base64,hero_banner_sample", backend.settings.value.heroBannerImage)
+
+        adminVm.adminUpdateHeroBanner(null)
+        advanceUntilIdle()
+        assertEquals("", backend.settings.value.heroBannerImage)
     }
 
     private class FakePhotoStorage : PhotoStorageDataSource {

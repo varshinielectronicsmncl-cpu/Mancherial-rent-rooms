@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,12 +28,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -61,10 +70,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.model.AccountStatus
 import com.example.model.AppLanguage
 import com.example.model.AppSettings
@@ -73,6 +88,7 @@ import com.example.model.ReportStatus
 import com.example.model.RoomApproval
 import com.example.model.RoomAvailability
 import com.example.model.RoomListing
+import com.example.model.SUGGESTED_LOCALITY_ADDITIONS
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.UserRole
@@ -91,8 +107,12 @@ import com.example.ui.theme.LavenderSurfaceVariant
 import com.example.ui.theme.PinkDeep
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.WhatsAppGreen
+import com.example.util.decodeRoomImageModel
+import com.example.util.dialPhone
 import com.example.util.formatInr
 import com.example.util.formatPostedDate
+import com.example.util.openWhatsAppDirect
 
 @Composable
 fun AdminDashboardScreen(
@@ -107,6 +127,7 @@ fun AdminDashboardScreen(
     onOpenRoomsTab: () -> Unit,
     onExitAdmin: () -> Unit
 ) {
+    val context = LocalContext.current
     val rooms = (allRoomsUi as? UiState.Success)?.data ?: emptyList()
     val users = (allUsersUi as? UiState.Success)?.data ?: emptyList()
     val reports = (allReportsUi as? UiState.Success)?.data ?: emptyList()
@@ -197,6 +218,34 @@ fun AdminDashboardScreen(
                             }
                             Text("${room.locality} • ${room.roomType} • ${formatInr(room.monthlyRent)}/mo (Adv ${formatInr(room.advanceAmount)})", style = MaterialTheme.typography.bodySmall)
                             Text("Owner: ${room.ownerName} (${room.ownerPhone})", style = MaterialTheme.typography.labelSmall)
+                            if (room.ownerPhone.isNotBlank()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { dialPhone(context, room.ownerPhone) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Call Owner")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            openWhatsAppDirect(
+                                                context = context,
+                                                phone = room.ownerPhone,
+                                                customMessage = "Hello ${room.ownerName}, this is Mancherial To-Let Admin regarding your room \"${room.title}\"."
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("WhatsApp")
+                                    }
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { onApproveRoom(room) },
@@ -257,6 +306,7 @@ fun AdminRoomsScreen(
         verified: Boolean?
     ) -> Unit
 ) {
+    val context = LocalContext.current
     var filterTab by remember { mutableStateOf("ALL") }
     var searchQuery by remember { mutableStateOf("") }
     val tabs = listOf("ALL", "PENDING", "APPROVED", "REJECTED", "BLOCKED", "BOOKED")
@@ -373,6 +423,41 @@ fun AdminRoomsScreen(
                                     Text("${room.locality} • ${room.roomType} • ${formatInr(room.monthlyRent)}/mo", style = MaterialTheme.typography.bodySmall)
                                     Text("Owner: ${room.ownerName} • ${room.ownerPhone}", style = MaterialTheme.typography.labelSmall)
 
+                                    if (room.ownerPhone.isNotBlank()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = { dialPhone(context, room.ownerPhone) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("admin_room_call_${room.roomId}")
+                                            ) {
+                                                Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Call Owner")
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    openWhatsAppDirect(
+                                                        context = context,
+                                                        phone = room.ownerPhone,
+                                                        customMessage = "Hello ${room.ownerName}, this is Mancherial To-Let Admin regarding your room \"${room.title}\"."
+                                                    )
+                                                },
+                                                colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("admin_room_whatsapp_${room.roomId}")
+                                            ) {
+                                                Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("WhatsApp")
+                                            }
+                                        }
+                                    }
+
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -459,6 +544,7 @@ fun AdminUsersScreen(
     onToggleBlockUser: (UserProfile) -> Unit,
     onDeleteUser: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var roleFilter by remember { mutableStateOf("ALL") }
     var userToDelete by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -540,6 +626,40 @@ fun AdminUsersScreen(
                                 }
                                 Text("Email: ${user.email}", style = MaterialTheme.typography.bodySmall)
                                 Text("Phone: ${user.phone.ifBlank { "N/A" }} • Joined: ${formatPostedDate(user.createdAt)}", style = MaterialTheme.typography.labelSmall)
+                                if (user.phone.isNotBlank()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { dialPhone(context, user.phone) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("admin_user_call_${user.userId}")
+                                        ) {
+                                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Call")
+                                        }
+                                        Button(
+                                            onClick = {
+                                                openWhatsAppDirect(
+                                                    context = context,
+                                                    phone = user.phone,
+                                                    customMessage = "Hello ${user.name}, this is Mancherial To-Let Admin contacting you."
+                                                )
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("admin_user_whatsapp_${user.userId}")
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("WhatsApp")
+                                        }
+                                    }
+                                }
                                 if (!isSelf && user.roleEnum != UserRole.ADMIN) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
@@ -683,6 +803,7 @@ fun AdminSettingsScreen(
     isSubmitting: Boolean,
     onLanguageSelected: (AppLanguage) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
+    onUpdateHeroBanner: (Uri?) -> Unit,
     onSendAnnouncement: (title: String, message: String, onDone: () -> Unit) -> Unit
 ) {
     var appNotice by remember(settings) { mutableStateOf(settings.appNotice) }
@@ -702,6 +823,14 @@ fun AdminSettingsScreen(
     var broadcastTitle by remember { mutableStateOf("") }
     var broadcastMsg by remember { mutableStateOf("") }
 
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onUpdateHeroBanner(uri)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -710,12 +839,82 @@ fun AdminSettingsScreen(
     ) {
         MancherialGradientHeader(
             title = "Admin: Settings & Notices",
-            subtitle = "Manage localities, categories, ads, notices & broadcasts",
+            subtitle = "Manage wallpaper, areas, categories, notices & broadcasts",
             language = language,
             onLanguageSelected = onLanguageSelected
         )
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Home Wallpaper / Hero Banner Live Editor
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Image, contentDescription = null, tint = VioletPrimary)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Home Wallpaper / Banner", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = "Pick any photo from your phone to change the Home Banner live for all users (no APK update needed).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        if (settings.heroBannerImage.isNotBlank()) {
+                            val bannerModel = remember(settings.heroBannerImage) {
+                                decodeRoomImageModel(settings.heroBannerImage)
+                            }
+                            AsyncImage(
+                                model = bannerModel,
+                                contentDescription = "Current Home Wallpaper",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                error = painterResource(id = R.drawable.img_hero_mancherial),
+                                placeholder = painterResource(id = R.drawable.img_hero_mancherial)
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_hero_mancherial),
+                                contentDescription = "Default Mancherial Wallpaper",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                wallpaperPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isSubmitting,
+                            colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("change_wallpaper_button")
+                        ) {
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Change Wallpaper")
+                        }
+                        if (settings.heroBannerImage.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = { onUpdateHeroBanner(null) },
+                                enabled = !isSubmitting,
+                                modifier = Modifier.minimumInteractiveComponentSize().testTag("reset_wallpaper_button")
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Reset")
+                            }
+                        }
+                    }
+                }
+            }
+
             // App Notice & Support Settings
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -752,10 +951,15 @@ fun AdminSettingsScreen(
                 }
             }
 
-            // Localities Manager
+            // Localities / Areas Manager
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Manage Localities", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Manage Areas / Localities", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Add areas like Mancherial, ACC, Luxettipet, Kyathanpally. Tap a chip to remove.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         localities.forEach { loc ->
                             InputChip(
@@ -766,21 +970,58 @@ fun AdminSettingsScreen(
                             )
                         }
                     }
+                    val missingSuggestions = SUGGESTED_LOCALITY_ADDITIONS.filter { sug ->
+                        localities.none { it.equals(sug, ignoreCase = true) }
+                    }
+                    if (missingSuggestions.isNotEmpty()) {
+                        Text("Quick Add Areas:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            missingSuggestions.forEach { sug ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { localities.add(sug) },
+                                    label = { Text("+ $sug") }
+                                )
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = newLocality,
                             onValueChange = { newLocality = it },
-                            label = { Text("New Locality") },
+                            label = { Text("Add Area (e.g. Mancherial, ACC)") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).testTag("admin_new_locality_input")
                         )
-                        Button(onClick = {
-                            val clean = newLocality.trim()
-                            if (clean.isNotEmpty() && !localities.contains(clean)) {
-                                localities.add(clean)
-                                newLocality = ""
-                            }
-                        }) { Text("Add") }
+                        Button(
+                            onClick = {
+                                val clean = newLocality.trim()
+                                if (clean.length >= 2 && localities.none { it.equals(clean, ignoreCase = true) }) {
+                                    localities.add(clean)
+                                    newLocality = ""
+                                }
+                            },
+                            modifier = Modifier.testTag("admin_add_locality_button")
+                        ) { Text("Add") }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onSaveSettings(
+                                settings.copy(
+                                    appNotice = appNotice,
+                                    supportPhone = supportPhone,
+                                    supportEmail = supportEmail,
+                                    maintenanceMode = maintenanceMode,
+                                    localities = localities.toList(),
+                                    roomCategories = categories.toList(),
+                                    promoBanners = promoBanners.toList()
+                                )
+                            )
+                        },
+                        enabled = !isSubmitting,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_save_localities_button")
+                    ) {
+                        Text("Save Areas Live")
                     }
                 }
             }

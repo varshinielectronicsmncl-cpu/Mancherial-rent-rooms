@@ -59,7 +59,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
+import com.example.util.decodeRoomImageModel
 import com.example.i18n.Strings
 import com.example.model.AppLanguage
 import com.example.model.AppSettings
@@ -73,6 +75,7 @@ import com.example.ui.components.DropdownSelector
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MancherialGradientHeader
 import com.example.ui.components.MoreFiltersBottomSheet
+import com.example.ui.components.PhysicalInspectionDisclaimerCard
 import com.example.ui.components.RoomListingCard
 import com.example.ui.theme.LavenderBackground
 import com.example.ui.theme.LavenderSurfaceVariant
@@ -104,7 +107,13 @@ fun HomeScreen(
     var showMoreFilters by remember { mutableStateOf(false) }
     var filtersExpanded by remember { mutableStateOf(true) }
 
-    val areas = remember(settings.localities) { listOf("All Areas") + settings.localities }
+    val dynamicRoomLocalities = (roomsUiState as? UiState.Success)?.data
+        ?.map { it.locality.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?: emptyList()
+    val areas = remember(settings.localities, dynamicRoomLocalities) {
+        (listOf("All Areas") + settings.localities + dynamicRoomLocalities).distinct()
+    }
     val roomTypes = remember(settings.roomCategories) { listOf("All") + settings.roomCategories }
 
     if (showMoreFilters) {
@@ -172,12 +181,26 @@ fun HomeScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().height(110.dp)) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_hero_mancherial),
-                            contentDescription = "Mancherial Town Banner",
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
+                        if (settings.heroBannerImage.isNotBlank()) {
+                            val bannerModel = remember(settings.heroBannerImage) {
+                                decodeRoomImageModel(settings.heroBannerImage)
+                            }
+                            AsyncImage(
+                                model = bannerModel,
+                                contentDescription = "Mancherial Town Banner",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                error = painterResource(id = R.drawable.img_hero_mancherial),
+                                placeholder = painterResource(id = R.drawable.img_hero_mancherial)
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_hero_mancherial),
+                                contentDescription = "Mancherial Town Banner",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -217,6 +240,11 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+            // Physical Verification & Responsibility Note
+            item {
+                PhysicalInspectionDisclaimerCard(language = language)
             }
 
             // White Rounded Filter Card
@@ -478,6 +506,7 @@ fun HomeScreen(
 
 @Composable
 fun SearchRoomsScreen(
+    roomsUiState: UiState<List<RoomListing>> = UiState.Success(emptyList()),
     filteredRooms: List<RoomListing>,
     favouriteRoomIds: Set<String>,
     filter: RoomFilterState,
@@ -491,7 +520,13 @@ fun SearchRoomsScreen(
     onReportRoom: (RoomListing) -> Unit
 ) {
     val context = LocalContext.current
-    val areas = remember(settings.localities) { listOf("All Areas") + settings.localities }
+    val dynamicRoomLocalities = (roomsUiState as? UiState.Success)?.data
+        ?.map { it.locality.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?: emptyList()
+    val areas = remember(settings.localities, dynamicRoomLocalities) {
+        (listOf("All Areas") + settings.localities + dynamicRoomLocalities).distinct()
+    }
 
     Column(
         modifier = Modifier

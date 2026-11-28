@@ -426,6 +426,7 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
 
                                 composable(Routes.SEARCH) {
                                     SearchRoomsScreen(
+                                        roomsUiState = approvedRoomsState,
                                         filteredRooms = filteredRooms,
                                         favouriteRoomIds = favouriteRoomIds,
                                         filter = filterState,
@@ -653,6 +654,7 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                             isSubmitting = isSubmitting,
                                             onLanguageSelected = viewModel::setLanguage,
                                             onSaveSettings = viewModel::adminSaveSettings,
+                                            onUpdateHeroBanner = viewModel::adminUpdateHeroBanner,
                                             onSendAnnouncement = viewModel::adminSendAnnouncement
                                         )
                                     } else {

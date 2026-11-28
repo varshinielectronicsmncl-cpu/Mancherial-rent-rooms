@@ -349,6 +349,8 @@ fun HelpSupportScreen(
                 }
             }
 
+            com.example.ui.components.PhysicalInspectionDisclaimerCard(language = language)
+
             FaqCard(
                 q = "1. Does Mancherial To-Let charge brokerage or online rent?",
                 a = "No! This app connects tenants directly with property owners in Mancherial. Do not pay advance money online before inspecting the room in person."

@@ -765,6 +765,7 @@ class MancherialRepository(
             val payload = mapOf(
                 "appName" to settings.appName.trim().ifEmpty { "Mancherial To-Let" }.take(60),
                 "appNotice" to settings.appNotice.trim().take(500),
+                "heroBannerImage" to settings.heroBannerImage.take(400_000),
                 "localities" to settings.localities.take(50),
                 "roomCategories" to settings.roomCategories.take(30),
                 "promoBanners" to settings.promoBanners.take(20),

@@ -82,6 +82,14 @@ object Strings {
     val helpSupport = BiText("Help & Support", "సహాయం & మద్దతు")
     val ownerPanel = BiText("Owner Panel", "యజమాని ప్యానెల్")
     val adminPanel = BiText("Admin Panel", "అడ్మిన్ ప్యానెల్")
+    val physicalInspectionTitle = BiText(
+        "Important Note • Inspect Physically",
+        "ముఖ్య గమనిక • నేరుగా పరిశీలించండి"
+    )
+    val physicalInspectionNote = BiText(
+        "Do not finalize or pay money just by viewing details in this app. Always visit and inspect the room & owner physically in person. All rental deals, payments, and responsibilities belong solely to the Room Owner and Renter.",
+        "యాప్‌లో ఫోటోలు లేదా వివరాలు చూసి మాత్రమే గదిని ఓకే చేయకండి, డబ్బులు పంపకండి. తప్పనిసరిగా నేరుగా (Physical గా) గదిని మరియు యజమానిని స్వయంగా కలిసి పరిశీలించిన తర్వాతే నిర్ణయం తీసుకోండి. దీనికి పూర్తి బాధ్యత రూమ్ ఓనర్ (Owner) మరియు అద్దెదారుదే (Renter)."
+    )
 
     fun localizeOption(option: String, lang: AppLanguage): String {
         if (lang == AppLanguage.EN) return option

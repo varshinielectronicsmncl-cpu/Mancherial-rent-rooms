@@ -248,12 +248,21 @@ test("Rooms: owner create starts PENDING, admin approves, public queries APPROVE
   );
   await assertFails(aliceDb.collection("rooms").doc("room_1").delete());
 
-  // Owner can mark BOOKED and update rent
+  // Owner can mark BOOKED, update rent, and attach compressed Blaze-free data URI photos (up to 10)
   await assertSucceeds(
     bobDb.collection("rooms").doc("room_1").update({
       availabilityStatus: "BOOKED",
       monthlyRent: 7000,
+      images: ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsL"],
       updatedAt: pastDate(500),
+    })
+  );
+
+  // Reject more than 10 images
+  await assertFails(
+    bobDb.collection("rooms").doc("room_1").update({
+      images: Array.from({ length: 11 }, (_, i) => `data:image/jpeg;base64,img_${i}`),
+      updatedAt: pastDate(400),
     })
   );
 });
@@ -476,4 +485,25 @@ test("Backend /admins role verification, blocked account enforcement, and admin 
   await assertSucceeds(aliceDb.collection("users").get());
 });
 
+test("Admin can update settings with heroBannerImage and Mancherial/ACC localities; non-admin denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate();
 
+  const settingsPayload = {
+    appName: "Mancherial To-Let",
+    appNotice: "Direct from Owners",
+    heroBannerImage: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsL",
+    localities: ["Mancherial", "ACC", "R.P. Road", "Naspur"],
+    roomCategories: ["Single Room", "1BHK"],
+    promoBanners: ["Zero Brokerage"],
+    maintenanceMode: false,
+    supportPhone: "+919908156230",
+    supportEmail: ADMIN_EMAIL,
+    updatedAt: ts,
+  };
+
+  await assertFails(aliceDb.collection("settings").doc("app_config").set(settingsPayload));
+  await assertSucceeds(adminDb.collection("settings").doc("app_config").set(settingsPayload));
+  await assertSucceeds(aliceDb.collection("settings").doc("app_config").get());
+});

@@ -149,6 +149,7 @@ service cloud.firestore {
     function isValidSettings(data) {
       return data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
              data.appNotice is string && data.appNotice.size() <= 500 &&
+             (!('heroBannerImage' in data) || (data.heroBannerImage is string && data.heroBannerImage.size() <= 400000)) &&
              isStringList(data.localities, 50) &&
              isStringList(data.roomCategories, 30) &&
              isStringList(data.promoBanners, 20) &&
@@ -426,7 +427,7 @@ service cloud.firestore {
                                isValidId(settingId) &&
                                isValidSettings(incoming()) &&
                                incoming().keys().hasAll(['appName', 'appNotice', 'localities', 'roomCategories', 'promoBanners', 'maintenanceMode', 'supportPhone', 'supportEmail', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['appName', 'appNotice', 'localities', 'roomCategories', 'promoBanners', 'maintenanceMode', 'supportPhone', 'supportEmail', 'updatedAt']);
+                               incoming().keys().hasOnly(['appName', 'appNotice', 'heroBannerImage', 'localities', 'roomCategories', 'promoBanners', 'maintenanceMode', 'supportPhone', 'supportEmail', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(settingId);
     }
   }

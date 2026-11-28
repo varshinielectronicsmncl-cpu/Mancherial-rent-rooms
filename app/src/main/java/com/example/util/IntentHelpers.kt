@@ -25,14 +25,17 @@ fun buildDialUriString(phone: String): String? {
     return if (clean.isBlank()) null else "tel:$clean"
 }
 
-fun buildWhatsAppUrlString(phone: String, roomTitle: String): String? {
+fun buildWhatsAppUrlString(phone: String, roomTitle: String): String? =
+    buildWhatsAppDirectUrlString(
+        phone = phone,
+        customMessage = "Hello! I saw your room \"$roomTitle\" on Mancherial To-Let. Is it available?"
+    )
+
+fun buildWhatsAppDirectUrlString(phone: String, customMessage: String): String? {
     val digits = phone.filter { it.isDigit() }
     if (digits.isBlank()) return null
     val international = if (digits.length == 10) "91$digits" else digits
-    val message = java.net.URLEncoder.encode(
-        "Hello! I saw your room \"$roomTitle\" on Mancherial To-Let. Is it available?",
-        "UTF-8"
-    ).replace("+", "%20")
+    val message = java.net.URLEncoder.encode(customMessage, "UTF-8").replace("+", "%20")
     return "https://wa.me/$international?text=$message"
 }
 
@@ -49,7 +52,15 @@ fun dialPhone(context: Context, phone: String) {
 }
 
 fun openWhatsApp(context: Context, phone: String, roomTitle: String) {
-    val url = buildWhatsAppUrlString(phone, roomTitle)
+    openWhatsAppDirect(
+        context = context,
+        phone = phone,
+        customMessage = "Hello! I saw your room \"$roomTitle\" on Mancherial To-Let. Is it available?"
+    )
+}
+
+fun openWhatsAppDirect(context: Context, phone: String, customMessage: String) {
+    val url = buildWhatsAppDirectUrlString(phone, customMessage)
     if (url == null) {
         Toast.makeText(context, "WhatsApp number unavailable", Toast.LENGTH_SHORT).show()
         return

@@ -212,6 +212,7 @@ data class AppSettings(
     @DocumentId val id: String = "app_config",
     val appName: String = "Mancherial To-Let",
     val appNotice: String = "Direct from Owners • Zero Brokerage • Mancherial District",
+    val heroBannerImage: String = "",
     val localities: List<String> = DEFAULT_LOCALITIES,
     val roomCategories: List<String> = DEFAULT_ROOM_TYPES,
     val promoBanners: List<String> = listOf(
@@ -270,6 +271,7 @@ sealed interface UiState<out T> {
 
 val DEFAULT_LOCALITIES = listOf(
     "Mancherial",
+    "ACC",
     "R.P. Road",
     "Market Area",
     "Naspur",
@@ -277,6 +279,15 @@ val DEFAULT_LOCALITIES = listOf(
     "Hajipur",
     "Garmilla",
     "Other Areas"
+)
+
+val SUGGESTED_LOCALITY_ADDITIONS = listOf(
+    "Mancherial",
+    "ACC",
+    "Kyathanpally",
+    "Luxettipet",
+    "Bellampally",
+    "IB Colony"
 )
 
 val DEFAULT_ROOM_TYPES = listOf(
@@ -332,6 +343,7 @@ data class LocalityCoord(val name: String, val lat: Double, val lng: Double)
 
 val MANCHERIAL_LOCALITY_COORDS = listOf(
     LocalityCoord("Mancherial", 18.8714, 79.4443),
+    LocalityCoord("ACC", 18.8825, 79.4618),
     LocalityCoord("R.P. Road", 18.8729, 79.4478),
     LocalityCoord("Market Area", 18.8705, 79.4422),
     LocalityCoord("Naspur", 18.8942, 79.4526),
