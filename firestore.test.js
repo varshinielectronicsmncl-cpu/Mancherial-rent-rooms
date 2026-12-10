@@ -500,10 +500,193 @@ test("Admin can update settings with heroBannerImage and Mancherial/ACC localiti
     maintenanceMode: false,
     supportPhone: "+919908156230",
     supportEmail: ADMIN_EMAIL,
+    paidModeEnabled: true,
+    paidFeeAmountInr: 200,
+    paidScope: "OWNER_LISTING",
+    paymentUpiId: "9908156230@ybl",
+    paymentNote: "Pay via UPI and submit UTR",
     updatedAt: ts,
   };
 
   await assertFails(aliceDb.collection("settings").doc("app_config").set(settingsPayload));
   await assertSucceeds(adminDb.collection("settings").doc("app_config").set(settingsPayload));
   await assertSucceeds(aliceDb.collection("settings").doc("app_config").get());
+});
+
+test("Payments: user submits PENDING request only, cannot self-approve or escalate paidAccessActive, admin approves", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate();
+
+  // Alice creates valid user profile
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      name: "Alice Reddy",
+      phone: "9876500001",
+      email: "alice@example.com",
+      role: "OWNER",
+      preferredLanguage: "BOTH",
+      accountStatus: "ACTIVE",
+      paidAccessActive: false,
+      paidPlanAmountInr: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // User cannot self-grant paidAccessActive
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      paidAccessActive: true,
+      paidPlanAmountInr: 200,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // User cannot create pre-approved payment
+  await assertFails(
+    aliceDb.collection("payments").doc("pay_cheat").set({
+      userId: ALICE_UID,
+      userName: "Alice Reddy",
+      userPhone: "9876500001",
+      userEmail: "alice@example.com",
+      purpose: "OWNER_LISTING",
+      amountInr: 100,
+      upiReference: "UTR1234567890",
+      note: "",
+      status: "APPROVED",
+      adminNote: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Valid PENDING payment submission succeeds
+  await assertSucceeds(
+    aliceDb.collection("payments").doc("pay_1").set({
+      userId: ALICE_UID,
+      userName: "Alice Reddy",
+      userPhone: "9876500001",
+      userEmail: "alice@example.com",
+      purpose: "OWNER_LISTING",
+      amountInr: 100,
+      upiReference: "UTR1234567890",
+      note: "Paid via PhonePe",
+      status: "PENDING",
+      adminNote: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Cross-user read denied; owner list allowed
+  await assertFails(bobDb.collection("payments").doc("pay_1").get());
+  await assertSucceeds(aliceDb.collection("payments").where("userId", "==", ALICE_UID).get());
+
+  // Non-admin cannot approve own payment
+  await assertFails(
+    aliceDb.collection("payments").doc("pay_1").update({
+      status: "APPROVED",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Admin approves payment and activates user's paid pass
+  await assertSucceeds(
+    adminDb.collection("payments").doc("pay_1").update({
+      status: "APPROVED",
+      adminNote: "Verified UTR",
+      updatedAt: pastDate(500),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      paidAccessActive: true,
+      paidPlanAmountInr: 100,
+      updatedAt: pastDate(400),
+    })
+  );
+
+  // SEARCH_ROOMS payment submission also succeeds
+  await assertSucceeds(
+    aliceDb.collection("payments").doc("pay_search_1").set({
+      userId: ALICE_UID,
+      userName: "Alice Reddy",
+      userPhone: "9876500001",
+      userEmail: "alice@example.com",
+      purpose: "SEARCH_ROOMS",
+      amountInr: 100,
+      upiReference: "UTR9988776655",
+      note: "Unlock more rooms",
+      status: "PENDING",
+      adminNote: "",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+test("AdminSecurity: only Admin can read or write /adminSecurity/config, and Admin can configure search room limits", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const ts = pastDate();
+
+  const secPayload = {
+    pinEnabled: true,
+    pinHash: "a1b2c3d4e5f60708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    pinSalt: "salt1234",
+    requireGoogleReauthOnAdmin: true,
+    autoLockOnExit: true,
+    updatedAt: ts,
+  };
+
+  // Normal user cannot write or read adminSecurity
+  await assertFails(aliceDb.collection("adminSecurity").doc("config").set(secPayload));
+  await assertFails(aliceDb.collection("adminSecurity").doc("config").get());
+
+  // Admin can write and read adminSecurity
+  await assertSucceeds(adminDb.collection("adminSecurity").doc("config").set(secPayload));
+  await assertSucceeds(adminDb.collection("adminSecurity").doc("config").get());
+
+  // Regular user still denied read after creation
+  await assertFails(aliceDb.collection("adminSecurity").doc("config").get());
+
+  // Admin can configure separate Owner/User/Search Rooms paid amounts & limits
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app_config").set({
+      appName: "Mancherial To-Let",
+      appNotice: "Direct from Owners",
+      heroBannerImage: "",
+      localities: ["Mancherial", "ACC", "R.P. Road"],
+      roomCategories: ["Single Room", "1BHK"],
+      promoBanners: ["Zero Brokerage"],
+      maintenanceMode: false,
+      supportPhone: "+919908156230",
+      supportEmail: ADMIN_EMAIL,
+      paidModeEnabled: true,
+      paidFeeAmountInr: 100,
+      paidScope: "OWNER_LISTING",
+      ownerPaidEnabled: true,
+      ownerPaidAmountInr: 200,
+      userPaidEnabled: true,
+      userPaidAmountInr: 100,
+      paymentUpiId: "9908156230@ybl",
+      paymentNote: "Pay via UPI",
+      searchLimitEnabled: true,
+      freeSearchRoomLimit: 5,
+      searchPaidUnlockEnabled: true,
+      searchPaidAmountInr: 50,
+      updatedAt: ts,
+    })
+  );
+
+  // Regular user cannot self-escalate searchRoomsPassActive / ownerPassActive / userPassActive
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      searchRoomsPassActive: true,
+      updatedAt: pastDate(100),
+    })
+  );
 });

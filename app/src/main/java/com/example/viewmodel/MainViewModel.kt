@@ -9,12 +9,16 @@ import com.example.data.RoomDataSource
 import com.example.data.StorageRepository
 import com.example.data.unwrapFirestoreException
 import com.example.model.AccountStatus
+import com.example.model.AdminSecurityConfig
 import com.example.model.AppLanguage
 import com.example.model.AppNotification
 import com.example.model.AppSettings
 import com.example.model.EnquiryItem
 import com.example.model.EnquiryStatus
 import com.example.model.FavouriteItem
+import com.example.model.PaidScope
+import com.example.model.PaymentRequest
+import com.example.model.PaymentStatus
 import com.example.model.ReportItem
 import com.example.model.ReportStatus
 import com.example.model.RoomApproval
@@ -64,6 +68,20 @@ class MainViewModel(
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    private val _previewSearchLimitAsFreeUser = MutableStateFlow(true)
+    val previewSearchLimitAsFreeUser: StateFlow<Boolean> = _previewSearchLimitAsFreeUser.asStateFlow()
+
+    private val _previewPaidLocksAsUser = MutableStateFlow(false)
+    val previewPaidLocksAsUser: StateFlow<Boolean> = _previewPaidLocksAsUser.asStateFlow()
+
+    fun setPreviewSearchLimitAsFreeUser(preview: Boolean) {
+        _previewSearchLimitAsFreeUser.value = preview
+    }
+
+    fun setPreviewPaidLocksAsUser(preview: Boolean) {
+        _previewPaidLocksAsUser.value = preview
+    }
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
@@ -183,6 +201,33 @@ class MainViewModel(
                 .catch { error -> emit(UiState.Error(error.unwrapFirestoreException().message ?: "Error")) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val userPaymentsState: StateFlow<UiState<List<PaymentRequest>>> = repository.observeUserPayments(currentUserId)
+        .map<List<PaymentRequest>, UiState<List<PaymentRequest>>> { UiState.Success(it) }
+        .catch { error ->
+            val root = error.unwrapFirestoreException()
+            emit(UiState.Error(root.message ?: "Failed to load payments"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val adminAllPaymentsState: StateFlow<UiState<List<PaymentRequest>>> = isAdminUser
+        .flatMapLatest { admin ->
+            if (!admin) flowOf(UiState.Success(emptyList()))
+            else repository.observeAllPaymentsForAdmin()
+                .map<List<PaymentRequest>, UiState<List<PaymentRequest>>> { UiState.Success(it) }
+                .catch { error -> emit(UiState.Error(error.unwrapFirestoreException().message ?: "Error")) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val adminSecurityConfig: StateFlow<AdminSecurityConfig> = isAdminUser
+        .flatMapLatest { admin ->
+            if (!admin) flowOf(AdminSecurityConfig())
+            else repository.observeAdminSecurityConfig()
+                .catch { emit(AdminSecurityConfig()) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), AdminSecurityConfig())
 
     fun clearMessage() {
         _snackbarMessage.value = null
@@ -488,6 +533,77 @@ class MainViewModel(
         }
     }
 
+    fun submitPaymentRequest(
+        userProfile: UserProfile,
+        upiReference: String,
+        note: String,
+        purposeOverride: PaidScope? = null,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val settings = appSettings.value
+            val effectivePurpose = purposeOverride ?: settings.paidScopeEnum
+            val feeAmount = settings.feeForScope(effectivePurpose)
+            val res = repository.submitPaymentRequest(
+                userProfile = userProfile,
+                purpose = effectivePurpose,
+                amountInr = feeAmount,
+                upiReference = upiReference,
+                note = note
+            )
+            _isSubmitting.value = false
+            res.onSuccess {
+                _snackbarMessage.value = "Payment submitted! Admin will verify & activate your pass."
+                onDone()
+            }.onFailure { err ->
+                _snackbarMessage.value = err.message ?: "Could not submit payment"
+            }
+        }
+    }
+
+    fun adminHandlePayment(
+        payment: PaymentRequest,
+        status: PaymentStatus,
+        adminNote: String
+    ) {
+        if (!isAdminUser.value) {
+            _snackbarMessage.value = "Admin authorization required."
+            return
+        }
+        viewModelScope.launch {
+            repository.adminHandlePayment(payment, status, adminNote)
+                .onSuccess {
+                    _snackbarMessage.value = if (status == PaymentStatus.APPROVED) {
+                        "Payment approved & user pass activated!"
+                    } else {
+                        "Payment marked rejected"
+                    }
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Failed to update payment" }
+        }
+    }
+
+    fun adminToggleUserPaidAccess(user: UserProfile) {
+        if (!isAdminUser.value) {
+            _snackbarMessage.value = "Admin authorization required."
+            return
+        }
+        val nextActive = !user.paidAccessActive
+        val fee = appSettings.value.paidFeeAmountInr
+        viewModelScope.launch {
+            repository.adminSetUserPaidAccess(user.userId, nextActive, fee)
+                .onSuccess {
+                    _snackbarMessage.value = if (nextActive) {
+                        "Paid pass activated for ${user.name}"
+                    } else {
+                        "Paid pass revoked for ${user.name}"
+                    }
+                }
+                .onFailure { _snackbarMessage.value = it.message ?: "Failed to update user pass" }
+        }
+    }
+
     fun adminHandleReport(
         report: ReportItem,
         status: ReportStatus,
@@ -523,6 +639,63 @@ class MainViewModel(
             _isSubmitting.value = false
             res.onSuccess { _snackbarMessage.value = "App settings saved" }
                 .onFailure { _snackbarMessage.value = it.message ?: "Failed to save settings" }
+        }
+    }
+
+    fun adminSaveSecurityConfig(
+        pinEnabled: Boolean,
+        newPinInput: String,
+        requireGoogleReauth: Boolean,
+        autoLockOnExit: Boolean
+    ) {
+        if (!isAdminUser.value) {
+            _snackbarMessage.value = "Admin authorization required."
+            return
+        }
+        val current = adminSecurityConfig.value
+        val cleanPin = newPinInput.filter(Char::isDigit).trim()
+        val finalSalt: String
+        val finalHash: String
+        if (pinEnabled) {
+            if (cleanPin.isNotEmpty()) {
+                if (cleanPin.length !in 4..6) {
+                    _snackbarMessage.value = "Admin PIN must be 4 to 6 digits."
+                    return
+                }
+                finalSalt = AuthManager.generatePinSalt()
+                finalHash = AuthManager.hashAdminPin(cleanPin, finalSalt)
+            } else if (current.pinHash.isNotBlank() && current.pinSalt.isNotBlank()) {
+                finalSalt = current.pinSalt
+                finalHash = current.pinHash
+            } else {
+                _snackbarMessage.value = "Enter a 4 to 6 digit Admin Security PIN."
+                return
+            }
+        } else {
+            finalSalt = current.pinSalt
+            finalHash = current.pinHash
+        }
+
+        val updated = AdminSecurityConfig(
+            pinEnabled = pinEnabled,
+            pinHash = finalHash,
+            pinSalt = finalSalt,
+            requireGoogleReauthOnAdmin = requireGoogleReauth,
+            autoLockOnExit = autoLockOnExit
+        )
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            val res = repository.adminUpdateSecurityConfig(updated)
+            _isSubmitting.value = false
+            res.onSuccess {
+                _snackbarMessage.value = if (pinEnabled || requireGoogleReauth) {
+                    "Admin Sign-In Security saved & active!"
+                } else {
+                    "Admin security settings updated."
+                }
+            }.onFailure {
+                _snackbarMessage.value = it.message ?: "Failed to save security settings"
+            }
         }
     }
 

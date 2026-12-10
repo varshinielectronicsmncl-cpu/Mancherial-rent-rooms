@@ -82,3 +82,34 @@ fun openGoogleMaps(context: Context, lat: Double, lng: Double, label: String) {
         }
     }
 }
+
+fun buildUpiPaymentUriString(
+    upiId: String,
+    payeeName: String = "Mancherial To-Let",
+    amountInr: Long,
+    transactionNote: String
+): String? {
+    val cleanUpi = upiId.trim()
+    if (cleanUpi.isBlank() || !cleanUpi.contains("@")) return null
+    val safeAmount = amountInr.coerceAtLeast(1L)
+    val pn = java.net.URLEncoder.encode(payeeName.trim().ifBlank { "Mancherial To-Let" }, "UTF-8").replace("+", "%20")
+    val tn = java.net.URLEncoder.encode(transactionNote.trim().ifBlank { "Mancherial To-Let Pass" }, "UTF-8").replace("+", "%20")
+    return "upi://pay?pa=$cleanUpi&pn=$pn&am=$safeAmount&cu=INR&tn=$tn"
+}
+
+fun openUpiPaymentApp(
+    context: Context,
+    upiId: String,
+    amountInr: Long,
+    transactionNote: String
+) {
+    val uriStr = buildUpiPaymentUriString(upiId = upiId, amountInr = amountInr, transactionNote = transactionNote)
+    if (uriStr == null) {
+        Toast.makeText(context, "Pay to Support phone or UPI ID shown above", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr))
+    runCatching { context.startActivity(intent) }.onFailure {
+        Toast.makeText(context, "No UPI app (PhonePe/GPay/Paytm) found on this device", Toast.LENGTH_SHORT).show()
+    }
+}

@@ -72,11 +72,31 @@ enum class ReportStatus {
 }
 
 enum class NotificationType {
-    APPROVAL, REJECTION, ENQUIRY, BOOKED, NEW_LISTING, ANNOUNCEMENT;
+    APPROVAL, REJECTION, ENQUIRY, BOOKED, NEW_LISTING, ANNOUNCEMENT, PAYMENT;
 
     companion object {
         fun fromString(raw: String?): NotificationType =
             entries.firstOrNull { it.name == raw } ?: ANNOUNCEMENT
+    }
+}
+
+enum class PaymentStatus {
+    PENDING, APPROVED, REJECTED;
+
+    companion object {
+        fun fromString(raw: String?): PaymentStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+enum class PaidScope(val labelEn: String, val labelTe: String) {
+    OWNER_LISTING("Owner Room Post Fee", "గది పోస్ట్ ఫీజు"),
+    SEARCH_ROOMS("More Search Rooms Pass", "మరిన్ని గదులు చూసే పాస్"),
+    USER_ACCESS("Full Contact & Search Pass", "యూజర్ పూర్తి యాక్సెస్ పాస్");
+
+    companion object {
+        fun fromString(raw: String?): PaidScope =
+            entries.firstOrNull { it.name == raw } ?: OWNER_LISTING
     }
 }
 
@@ -97,12 +117,23 @@ data class UserProfile(
     val role: String = UserRole.USER.name,
     val preferredLanguage: String = AppLanguage.BOTH.code,
     val accountStatus: String = AccountStatus.ACTIVE.name,
+    val paidAccessActive: Boolean = false,
+    val paidPlanAmountInr: Long = 0L,
+    val ownerPassActive: Boolean = false,
+    val userPassActive: Boolean = false,
+    val searchRoomsPassActive: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val roleEnum: UserRole get() = UserRole.fromString(role)
     val statusEnum: AccountStatus get() = AccountStatus.fromString(accountStatus)
     val languageEnum: AppLanguage get() = AppLanguage.fromCode(preferredLanguage)
+
+    fun hasPassFor(scope: PaidScope): Boolean = paidAccessActive || when (scope) {
+        PaidScope.OWNER_LISTING -> ownerPassActive
+        PaidScope.USER_ACCESS -> userPassActive
+        PaidScope.SEARCH_ROOMS -> searchRoomsPassActive
+    }
 }
 
 @Keep
@@ -222,8 +253,126 @@ data class AppSettings(
     val maintenanceMode: Boolean = false,
     val supportPhone: String = "+91 90000 00000",
     val supportEmail: String = "varshinielectronics.mncl@gmail.com",
+    val paidModeEnabled: Boolean = false,
+    val paidFeeAmountInr: Long = 100L,
+    val paidScope: String = PaidScope.OWNER_LISTING.name,
+    val ownerPaidEnabled: Boolean = false,
+    val ownerPaidAmountInr: Long = 200L,
+    val userPaidEnabled: Boolean = false,
+    val userPaidAmountInr: Long = 100L,
+    val paymentUpiId: String = "",
+    val paymentNote: String = "Pay via PhonePe / GPay / UPI and submit your 12-digit UTR / Transaction ID for Admin activation.",
+    val searchLimitEnabled: Boolean = true,
+    val freeSearchRoomLimit: Long = 5L,
+    val searchPaidUnlockEnabled: Boolean = true,
+    val searchPaidAmountInr: Long = 50L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val paidScopeEnum: PaidScope get() = PaidScope.fromString(paidScope)
+
+    val isOwnerPaidRequired: Boolean
+        get() = ownerPaidEnabled || (paidModeEnabled && paidScopeEnum == PaidScope.OWNER_LISTING)
+
+    val isUserPaidRequired: Boolean
+        get() = userPaidEnabled || (paidModeEnabled && paidScopeEnum == PaidScope.USER_ACCESS)
+
+    val effectiveOwnerPaidAmount: Long
+        get() = when {
+            ownerPaidEnabled -> ownerPaidAmountInr
+            paidModeEnabled && paidScopeEnum == PaidScope.OWNER_LISTING -> paidFeeAmountInr
+            else -> ownerPaidAmountInr
+        }.coerceIn(1L, 100000L)
+
+    val effectiveUserPaidAmount: Long
+        get() = when {
+            userPaidEnabled -> userPaidAmountInr
+            paidModeEnabled && paidScopeEnum == PaidScope.USER_ACCESS -> paidFeeAmountInr
+            else -> userPaidAmountInr
+        }.coerceIn(1L, 100000L)
+
+    val effectiveSearchPaidAmount: Long
+        get() = when {
+            searchPaidAmountInr > 0L -> searchPaidAmountInr
+            else -> paidFeeAmountInr
+        }.coerceIn(1L, 100000L)
+
+    fun feeForScope(scope: PaidScope): Long = when (scope) {
+        PaidScope.OWNER_LISTING -> effectiveOwnerPaidAmount
+        PaidScope.USER_ACCESS -> effectiveUserPaidAmount
+        PaidScope.SEARCH_ROOMS -> effectiveSearchPaidAmount
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AdminSecurityConfig(
+    @DocumentId val id: String = "config",
+    val pinEnabled: Boolean = false,
+    val pinHash: String = "",
+    val pinSalt: String = "",
+    val requireGoogleReauthOnAdmin: Boolean = false,
+    val autoLockOnExit: Boolean = true,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+data class SearchLimitResult(
+    val visibleRooms: List<RoomListing>,
+    val totalCount: Int,
+    val isLimited: Boolean,
+    val lockedExtraCount: Int
+)
+
+fun applySearchRoomLimit(
+    rooms: List<RoomListing>,
+    settings: AppSettings,
+    hasActivePaidPass: Boolean
+): SearchLimitResult {
+    if (!settings.searchLimitEnabled || hasActivePaidPass) {
+        return SearchLimitResult(
+            visibleRooms = rooms,
+            totalCount = rooms.size,
+            isLimited = false,
+            lockedExtraCount = 0
+        )
+    }
+    val safeLimit = settings.freeSearchRoomLimit.coerceIn(1L, 500L).toInt()
+    return if (rooms.size > safeLimit) {
+        SearchLimitResult(
+            visibleRooms = rooms.take(safeLimit),
+            totalCount = rooms.size,
+            isLimited = true,
+            lockedExtraCount = rooms.size - safeLimit
+        )
+    } else {
+        SearchLimitResult(
+            visibleRooms = rooms,
+            totalCount = rooms.size,
+            isLimited = false,
+            lockedExtraCount = 0
+        )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentRequest(
+    @DocumentId val paymentId: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val userPhone: String = "",
+    val userEmail: String = "",
+    val purpose: String = PaidScope.OWNER_LISTING.name,
+    val amountInr: Long = 100L,
+    val upiReference: String = "",
+    val note: String = "",
+    val status: String = PaymentStatus.PENDING.name,
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val statusEnum: PaymentStatus get() = PaymentStatus.fromString(status)
+    val purposeEnum: PaidScope get() = PaidScope.fromString(purpose)
+}
 
 data class RoomFilterState(
     val searchQuery: String = "",

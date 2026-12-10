@@ -5,6 +5,7 @@ import com.example.data.AuthManager
 import com.example.data.PhotoStorageDataSource
 import com.example.data.RoomDataSource
 import com.example.model.AccountStatus
+import com.example.model.AdminSecurityConfig
 import com.example.model.AppLanguage
 import com.example.model.AppNotification
 import com.example.model.AppSettings
@@ -13,6 +14,9 @@ import com.example.model.EnquiryItem
 import com.example.model.EnquiryStatus
 import com.example.model.FavouriteItem
 import com.example.model.NotificationType
+import com.example.model.PaidScope
+import com.example.model.PaymentRequest
+import com.example.model.PaymentStatus
 import com.example.model.ReportItem
 import com.example.model.ReportStatus
 import com.example.model.RoomApproval
@@ -22,9 +26,11 @@ import com.example.model.RoomSortOption
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.UserRole
+import com.example.model.applySearchRoomLimit
 import com.example.model.coordsForLocality
 import com.example.i18n.Strings
 import com.example.util.buildDialUriString
+import com.example.util.buildUpiPaymentUriString
 import com.example.util.buildWhatsAppDirectUrlString
 import com.example.util.buildWhatsAppUrlString
 import com.example.util.decodeRoomImageModel
@@ -48,6 +54,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -82,6 +89,10 @@ class MancherialAppVerificationTest {
         backgroundScope.launch { vm.adminAllRoomsState.collect {} }
         backgroundScope.launch { vm.adminAllUsersState.collect {} }
         backgroundScope.launch { vm.adminAllReportsState.collect {} }
+        backgroundScope.launch { vm.appSettings.collect {} }
+        backgroundScope.launch { vm.adminSecurityConfig.collect {} }
+        backgroundScope.launch { vm.userPaymentsState.collect {} }
+        backgroundScope.launch { vm.adminAllPaymentsState.collect {} }
     }
 
     @Test
@@ -528,6 +539,310 @@ class MancherialAppVerificationTest {
         assertEquals("", backend.settings.value.heroBannerImage)
     }
 
+    @Test
+    fun supportWhatsAppUrl_formatsIndianAndFormattedNumbers() {
+        val localUrl = com.example.util.buildWhatsAppDirectUrlString(
+            phone = "9876543210",
+            customMessage = "Hello Mancherial To-Let Support, I need help."
+        )
+        assertEquals(
+            "https://wa.me/919876543210?text=Hello%20Mancherial%20To-Let%20Support%2C%20I%20need%20help.",
+            localUrl
+        )
+
+        val intlUrl = com.example.util.buildWhatsAppDirectUrlString(
+            phone = "+91 98765-43210",
+            customMessage = "Help"
+        )
+        assertEquals("https://wa.me/919876543210?text=Help", intlUrl)
+    }
+
+    @Test
+    fun buildUpiPaymentUriString_formatsValidUpiAndRejectsInvalid() {
+        val validUri = buildUpiPaymentUriString(
+            upiId = "9908156230@ybl",
+            payeeName = "Mancherial To-Let",
+            amountInr = 200L,
+            transactionNote = "Owner Listing Pass"
+        )
+        assertNotNull(validUri)
+        assertTrue(validUri!!.startsWith("upi://pay?pa=9908156230@ybl&"))
+        assertTrue(validUri.contains("am=200"))
+        assertTrue(validUri.contains("cu=INR"))
+
+        assertNull(buildUpiPaymentUriString(upiId = "", amountInr = 100L, transactionNote = "Pass"))
+        assertNull(buildUpiPaymentUriString(upiId = "invalidupi", amountInr = 100L, transactionNote = "Pass"))
+    }
+
+    @Test
+    fun paidModeAndPaymentApproval_activatesUserPassAndCanBeRevoked() = runTest(testDispatcher) {
+        val backend = InMemoryMancherialBackend()
+        backend.adminIds.value = setOf("admin_1")
+        val storage = FakePhotoStorage()
+
+        // Step 1: Owner registers while paid mode defaults to OFF
+        val ownerVm = MainViewModel(
+            repository = backend.asUser("owner_pay_1"),
+            storageRepository = storage,
+            currentUserId = "owner_pay_1",
+            isBootstrappedAdminOverride = false
+        )
+        attachCoreCollectors(ownerVm)
+        advanceUntilIdle()
+
+        ownerVm.saveUserProfile(
+            name = "Suresh",
+            phone = "+919848011223",
+            role = UserRole.OWNER,
+            preferredLanguage = AppLanguage.EN
+        ) {}
+        advanceUntilIdle()
+
+        val initialOwnerProfile = (ownerVm.userProfileState.value as UiState.Success).data!!
+        assertFalse(ownerVm.appSettings.value.paidModeEnabled)
+        assertFalse(initialOwnerProfile.paidAccessActive)
+
+        // Step 2: Admin enables Paid Mode (Rs. 200, OWNER_LISTING) live
+        val adminVm = MainViewModel(
+            repository = backend.asUser("admin_1"),
+            storageRepository = storage,
+            currentUserId = "admin_1",
+            isBootstrappedAdminOverride = true
+        )
+        attachCoreCollectors(adminVm)
+        advanceUntilIdle()
+
+        adminVm.adminSaveSettings(
+            ownerVm.appSettings.value.copy(
+                paidModeEnabled = true,
+                paidFeeAmountInr = 200L,
+                paidScope = PaidScope.OWNER_LISTING.name,
+                paymentUpiId = "9908156230@ybl",
+                paymentNote = "Pay Rs. 200 and share UTR"
+            )
+        )
+        advanceUntilIdle()
+
+        assertTrue(ownerVm.appSettings.value.paidModeEnabled)
+        assertEquals(200L, ownerVm.appSettings.value.paidFeeAmountInr)
+
+        // Step 3: Owner submits UTR payment request
+        var submitSuccess = false
+        ownerVm.submitPaymentRequest(
+            userProfile = initialOwnerProfile,
+            upiReference = "UTR20261128991",
+            note = "Paid via PhonePe"
+        ) { submitSuccess = true }
+        advanceUntilIdle()
+
+        assertTrue(submitSuccess)
+        val userPayments = (ownerVm.userPaymentsState.value as UiState.Success).data
+        assertEquals(1, userPayments.size)
+        val pendingPayment = (adminVm.adminAllPaymentsState.value as UiState.Success).data.single()
+        assertEquals(PaymentStatus.PENDING, pendingPayment.statusEnum)
+        assertEquals("UTR20261128991", pendingPayment.upiReference)
+
+        // Step 4: Admin approves payment -> owner pass becomes active & notification sent
+        adminVm.adminHandlePayment(pendingPayment, PaymentStatus.APPROVED, "Verified in bank")
+        advanceUntilIdle()
+
+        val activatedProfile = (ownerVm.userProfileState.value as UiState.Success).data!!
+        assertTrue(activatedProfile.ownerPassActive)
+        assertTrue(activatedProfile.hasPassFor(PaidScope.OWNER_LISTING))
+        assertFalse(activatedProfile.userPassActive)
+        assertFalse(activatedProfile.searchRoomsPassActive)
+        assertEquals(200L, activatedProfile.paidPlanAmountInr)
+        val notifications = (ownerVm.notificationsState.value as UiState.Success).data
+        assertTrue(notifications.any { it.typeEnum == NotificationType.PAYMENT })
+
+        // Step 5: Admin can grant/revoke full passes manually
+        adminVm.adminToggleUserPaidAccess(activatedProfile)
+        advanceUntilIdle()
+        val fullGrantedProfile = (ownerVm.userProfileState.value as UiState.Success).data!!
+        assertTrue(fullGrantedProfile.paidAccessActive)
+        assertTrue(fullGrantedProfile.userPassActive)
+
+        adminVm.adminToggleUserPaidAccess(fullGrantedProfile)
+        advanceUntilIdle()
+        val revokedProfile = (ownerVm.userProfileState.value as UiState.Success).data!!
+        assertFalse(revokedProfile.paidAccessActive)
+        assertFalse(revokedProfile.ownerPassActive)
+        assertFalse(revokedProfile.userPassActive)
+        assertFalse(revokedProfile.searchRoomsPassActive)
+    }
+
+    @Test
+    fun searchRoomLimit_capsAtFiveByDefault_allowsAdminCustomizationAndPaidUnlock() = runTest(testDispatcher) {
+        val rooms = (1..12).map { idx ->
+            RoomListing(
+                roomId = "r_$idx",
+                title = "Room $idx",
+                monthlyRent = 2000L + idx * 100L,
+                approvalStatus = RoomApproval.APPROVED.name,
+                availabilityStatus = RoomAvailability.AVAILABLE.name
+            )
+        }
+
+        // Default settings: Search Limit ON, 5 rooms, Paid Unlock ON
+        val defaultSettings = AppSettings()
+        val freeDefault = applySearchRoomLimit(rooms, defaultSettings, hasActivePaidPass = false)
+        assertEquals(5, freeDefault.visibleRooms.size)
+        assertEquals(12, freeDefault.totalCount)
+        assertEquals(7, freeDefault.lockedExtraCount)
+        assertTrue(freeDefault.isLimited)
+        assertTrue(defaultSettings.searchPaidUnlockEnabled)
+
+        // Paid user sees all 12 rooms
+        val paidDefault = applySearchRoomLimit(rooms, defaultSettings, hasActivePaidPass = true)
+        assertEquals(12, paidDefault.visibleRooms.size)
+        assertEquals(0, paidDefault.lockedExtraCount)
+        assertFalse(paidDefault.isLimited)
+
+        // Admin customizes limit to 8 rooms and turns Paid Unlock OFF
+        val customSettings = defaultSettings.copy(freeSearchRoomLimit = 8L, searchPaidUnlockEnabled = false)
+        val customFree = applySearchRoomLimit(rooms, customSettings, hasActivePaidPass = false)
+        assertEquals(8, customFree.visibleRooms.size)
+        assertEquals(4, customFree.lockedExtraCount)
+        assertTrue(customFree.isLimited)
+        assertFalse(customSettings.searchPaidUnlockEnabled)
+
+        // Admin disables Search Limit completely -> all 12 visible even for free user
+        val unlimitedSettings = defaultSettings.copy(searchLimitEnabled = false)
+        val unlimited = applySearchRoomLimit(rooms, unlimitedSettings, hasActivePaidPass = false)
+        assertEquals(12, unlimited.visibleRooms.size)
+        assertFalse(unlimited.isLimited)
+    }
+
+    @Test
+    fun separatePanelPaidFees_ownerUserAndSearchRoomsChargeAndUnlockIndependently() = runTest(testDispatcher) {
+        val backend = InMemoryMancherialBackend()
+        backend.adminIds.value = setOf("admin_1")
+        val storage = FakePhotoStorage()
+
+        val adminVm = MainViewModel(
+            repository = backend.asUser("admin_1"),
+            storageRepository = storage,
+            currentUserId = "admin_1",
+            isBootstrappedAdminOverride = true
+        )
+        attachCoreCollectors(adminVm)
+
+        val userVm = MainViewModel(
+            repository = backend.asUser("seeker_sep_1"),
+            storageRepository = storage,
+            currentUserId = "seeker_sep_1",
+            isBootstrappedAdminOverride = false
+        )
+        attachCoreCollectors(userVm)
+        advanceUntilIdle()
+
+        userVm.saveUserProfile(
+            name = "Kiran",
+            phone = "+919848022334",
+            role = UserRole.USER,
+            preferredLanguage = AppLanguage.EN
+        ) {}
+        advanceUntilIdle()
+
+        // Admin configures separate amounts: Owner Rs. 200, User Rs. 100, Search Rooms Rs. 50
+        adminVm.adminSaveSettings(
+            userVm.appSettings.value.copy(
+                ownerPaidEnabled = true,
+                ownerPaidAmountInr = 200L,
+                userPaidEnabled = true,
+                userPaidAmountInr = 100L,
+                searchLimitEnabled = true,
+                freeSearchRoomLimit = 3L,
+                searchPaidUnlockEnabled = true,
+                searchPaidAmountInr = 50L
+            )
+        )
+        advanceUntilIdle()
+
+        val currentSettings = userVm.appSettings.value
+        assertEquals(200L, currentSettings.feeForScope(PaidScope.OWNER_LISTING))
+        assertEquals(100L, currentSettings.feeForScope(PaidScope.USER_ACCESS))
+        assertEquals(50L, currentSettings.feeForScope(PaidScope.SEARCH_ROOMS))
+        assertTrue(currentSettings.isOwnerPaidRequired)
+        assertTrue(currentSettings.isUserPaidRequired)
+
+        // User pays Rs. 50 ONLY for Search More Rooms
+        val profileBefore = (userVm.userProfileState.value as UiState.Success).data!!
+        userVm.submitPaymentRequest(
+            userProfile = profileBefore,
+            upiReference = "UTRSEARCH050",
+            note = "Paid 50 for search rooms",
+            purposeOverride = PaidScope.SEARCH_ROOMS
+        ) {}
+        advanceUntilIdle()
+
+        val searchPayment = (adminVm.adminAllPaymentsState.value as UiState.Success).data.single()
+        assertEquals(50L, searchPayment.amountInr)
+        assertEquals(PaidScope.SEARCH_ROOMS, searchPayment.purposeEnum)
+
+        adminVm.adminHandlePayment(searchPayment, PaymentStatus.APPROVED, "Search pass verified")
+        advanceUntilIdle()
+
+        val profileAfterSearch = (userVm.userProfileState.value as UiState.Success).data!!
+        assertTrue(profileAfterSearch.hasPassFor(PaidScope.SEARCH_ROOMS))
+        assertFalse(profileAfterSearch.hasPassFor(PaidScope.USER_ACCESS))
+        assertFalse(profileAfterSearch.hasPassFor(PaidScope.OWNER_LISTING))
+
+        // Next, User pays Rs. 100 for User Panel Contact Access
+        userVm.submitPaymentRequest(
+            userProfile = profileAfterSearch,
+            upiReference = "UTRUSER100",
+            note = "Paid 100 for call/whatsapp",
+            purposeOverride = PaidScope.USER_ACCESS
+        ) {}
+        advanceUntilIdle()
+
+        val userPayment = (adminVm.adminAllPaymentsState.value as UiState.Success).data
+            .first { it.purposeEnum == PaidScope.USER_ACCESS }
+        assertEquals(100L, userPayment.amountInr)
+        adminVm.adminHandlePayment(userPayment, PaymentStatus.APPROVED, "User pass verified")
+        advanceUntilIdle()
+
+        val profileAfterBoth = (userVm.userProfileState.value as UiState.Success).data!!
+        assertTrue(profileAfterBoth.hasPassFor(PaidScope.SEARCH_ROOMS))
+        assertTrue(profileAfterBoth.hasPassFor(PaidScope.USER_ACCESS))
+        assertFalse(profileAfterBoth.hasPassFor(PaidScope.OWNER_LISTING))
+    }
+
+    @Test
+    fun adminSecurityPinAndConfig_hashesWithSaltVerifiesAndSaves() = runTest(testDispatcher) {
+        val salt = AuthManager.generatePinSalt()
+        assertTrue(salt.length >= 16)
+        val hash = AuthManager.hashAdminPin("4829", salt)
+        assertTrue(hash.length == 64)
+
+        val cfg = AdminSecurityConfig(pinEnabled = true, pinHash = hash, pinSalt = salt)
+        assertTrue(AuthManager.verifyAdminPin("4829", cfg))
+        assertFalse(AuthManager.verifyAdminPin("9999", cfg))
+
+        val backend = InMemoryMancherialBackend()
+        backend.adminIds.value = setOf("admin_1")
+        val storage = FakePhotoStorage()
+        val adminVm = MainViewModel(backend.asUser("admin_1"), storage, "admin_1", true)
+        attachCoreCollectors(adminVm)
+        advanceUntilIdle()
+
+        adminVm.adminSaveSecurityConfig(
+            pinEnabled = true,
+            newPinInput = "2580",
+            requireGoogleReauth = true,
+            autoLockOnExit = true
+        )
+        advanceUntilIdle()
+
+        val savedCfg = backend.adminSecurityConfig.value
+        assertTrue(savedCfg.pinEnabled)
+        assertTrue(savedCfg.requireGoogleReauthOnAdmin)
+        assertTrue(savedCfg.autoLockOnExit)
+        assertTrue(AuthManager.verifyAdminPin("2580", savedCfg))
+        assertFalse(AuthManager.verifyAdminPin("1234", savedCfg))
+    }
+
     private class FakePhotoStorage : PhotoStorageDataSource {
         override suspend fun uploadRoomPhotos(
             ownerId: String,
@@ -549,9 +864,11 @@ class MancherialAppVerificationTest {
         val favourites = MutableStateFlow<List<FavouriteItem>>(emptyList())
         val enquiries = MutableStateFlow<List<EnquiryItem>>(emptyList())
         val reports = MutableStateFlow<List<ReportItem>>(emptyList())
+        val payments = MutableStateFlow<List<PaymentRequest>>(emptyList())
         val notifications = MutableStateFlow<List<AppNotification>>(emptyList())
         val adminIds = MutableStateFlow<Set<String>>(emptySet())
         val settings = MutableStateFlow(AppSettings())
+        val adminSecurityConfig = MutableStateFlow(AdminSecurityConfig())
         private val seq = AtomicInteger(1)
 
         fun seedApprovedRoom(room: RoomListing) {
@@ -589,7 +906,15 @@ class MancherialAppVerificationTest {
                 notifications.map { list -> list.filter { it.userId == userId || it.userId == "ALL" } }
 
             override fun observeAllReportsForAdmin(): Flow<List<ReportItem>> = reports
+
+            override fun observeUserPayments(userId: String): Flow<List<PaymentRequest>> =
+                payments.map { list -> list.filter { it.userId == userId } }
+
+            override fun observeAllPaymentsForAdmin(): Flow<List<PaymentRequest>> = payments
+
             override fun observeAppSettings(): Flow<AppSettings> = settings
+
+            override fun observeAdminSecurityConfig(): Flow<AdminSecurityConfig> = adminSecurityConfig
 
             override suspend fun saveUserRegistration(
                 name: String,
@@ -842,8 +1167,109 @@ class MancherialAppVerificationTest {
                 return Result.success(Unit)
             }
 
+            override suspend fun submitPaymentRequest(
+                userProfile: UserProfile,
+                purpose: PaidScope,
+                amountInr: Long,
+                upiReference: String,
+                note: String
+            ): Result<Unit> {
+                val id = "pay_${seq.getAndIncrement()}"
+                payments.value = payments.value + PaymentRequest(
+                    paymentId = id,
+                    userId = uid,
+                    userName = userProfile.name,
+                    userPhone = userProfile.phone,
+                    purpose = purpose.name,
+                    amountInr = amountInr,
+                    upiReference = upiReference,
+                    note = note,
+                    status = PaymentStatus.PENDING.name
+                )
+                return Result.success(Unit)
+            }
+
+            override suspend fun adminHandlePayment(
+                payment: PaymentRequest,
+                newStatus: PaymentStatus,
+                adminNote: String
+            ): Result<Unit> {
+                payments.value = payments.value.map {
+                    if (it.paymentId == payment.paymentId) {
+                        it.copy(status = newStatus.name, adminNote = adminNote)
+                    } else it
+                }
+                if (newStatus == PaymentStatus.APPROVED) {
+                    users.value = users.value.map {
+                        if (it.userId == payment.userId) {
+                            when (payment.purposeEnum) {
+                                PaidScope.OWNER_LISTING -> it.copy(
+                                    ownerPassActive = true,
+                                    paidPlanAmountInr = payment.amountInr
+                                )
+                                PaidScope.USER_ACCESS -> it.copy(
+                                    userPassActive = true,
+                                    paidPlanAmountInr = payment.amountInr
+                                )
+                                PaidScope.SEARCH_ROOMS -> it.copy(
+                                    searchRoomsPassActive = true,
+                                    paidPlanAmountInr = payment.amountInr
+                                )
+                            }
+                        } else it
+                    }
+                    notifications.value = notifications.value + AppNotification(
+                        notificationId = "notif_${seq.getAndIncrement()}",
+                        userId = payment.userId,
+                        title = "Paid Pass Activated!",
+                        message = "Your ₹${payment.amountInr} ${payment.purposeEnum.labelEn} pass is now active.",
+                        type = NotificationType.PAYMENT.name
+                    )
+                } else if (newStatus == PaymentStatus.REJECTED) {
+                    notifications.value = notifications.value + AppNotification(
+                        notificationId = "notif_${seq.getAndIncrement()}",
+                        userId = payment.userId,
+                        title = "Payment Verification Rejected",
+                        message = adminNote.ifBlank { "Please contact support." },
+                        type = NotificationType.PAYMENT.name
+                    )
+                }
+                return Result.success(Unit)
+            }
+
+            override suspend fun adminSetUserPaidAccess(
+                userId: String,
+                active: Boolean,
+                amountInr: Long
+            ): Result<Unit> {
+                users.value = users.value.map {
+                    if (it.userId == userId) {
+                        it.copy(
+                            paidAccessActive = active,
+                            ownerPassActive = active,
+                            userPassActive = active,
+                            searchRoomsPassActive = active,
+                            paidPlanAmountInr = if (active) amountInr else 0L
+                        )
+                    } else it
+                }
+                notifications.value = notifications.value + AppNotification(
+                    notificationId = "notif_${seq.getAndIncrement()}",
+                    userId = userId,
+                    title = if (active) "Paid Pass Activated" else "Paid Pass Revoked",
+                    message = if (active) "Admin activated your ₹$amountInr pass." else "Admin updated your pass status.",
+                    type = NotificationType.PAYMENT.name
+                )
+                return Result.success(Unit)
+            }
+
             override suspend fun adminUpdateSettings(settings: AppSettings): Result<Unit> {
                 this@InMemoryMancherialBackend.settings.value = settings
+                return Result.success(Unit)
+            }
+
+            override suspend fun adminUpdateSecurityConfig(config: AdminSecurityConfig): Result<Unit> {
+                this@InMemoryMancherialBackend.adminSecurityConfig.value = config
                 return Result.success(Unit)
             }
 

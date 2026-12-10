@@ -16,10 +16,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -46,16 +49,39 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.i18n.Strings
 import com.example.model.AppLanguage
+import com.example.model.AppSettings
 import com.example.model.FURNISHING_OPTIONS
+import com.example.model.PaidScope
+import com.example.model.PaymentRequest
+import com.example.model.PaymentStatus
 import com.example.model.RENT_FILTER_STEPS
 import com.example.model.RoomFilterState
 import com.example.model.RoomListing
 import com.example.model.UserProfile
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberPending
+import com.example.ui.theme.CoralBooked
+import com.example.ui.theme.CoralContainer
+import com.example.ui.theme.LavenderSurfaceVariant
 import com.example.ui.theme.VioletPrimary
 import com.example.ui.theme.WhatsAppGreen
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.credentials.CredentialManager
+import com.example.data.AuthManager
+import com.example.model.AdminSecurityConfig
 import com.example.util.dialPhone
 import com.example.util.formatInr
+import com.example.util.openUpiPaymentApp
 import com.example.util.openWhatsApp
+import com.example.util.openWhatsAppDirect
+import kotlinx.coroutines.delay
 
 @Composable
 fun OwnerContactDialog(
@@ -384,4 +410,344 @@ fun MoreFiltersBottomSheet(
             Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+@Composable
+fun PaidAccessPaymentDialog(
+    settings: AppSettings,
+    userProfile: UserProfile,
+    userPayments: List<PaymentRequest>,
+    isSubmitting: Boolean,
+    purposeOverride: PaidScope? = null,
+    onSubmitPayment: (upiReference: String, note: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var upiReference by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    val effectiveScope = purposeOverride ?: settings.paidScopeEnum
+
+    val scopeLatestPayment = userPayments.firstOrNull { it.purposeEnum == effectiveScope }
+    val hasPending = scopeLatestPayment?.statusEnum == PaymentStatus.PENDING
+    val feeAmountInr = settings.feeForScope(effectiveScope)
+    val scopeTitle = when (effectiveScope) {
+        PaidScope.USER_ACCESS -> "User Contact Pass • యూజర్ యాక్సెస్ పాస్"
+        PaidScope.SEARCH_ROOMS -> "More Search Rooms Pass • మరిన్ని గదుల పాస్"
+        PaidScope.OWNER_LISTING -> "Owner Room Post Pass • గది పోస్ట్ పాస్"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = VioletPrimary)
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(scopeTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Fee: ${formatInr(feeAmountInr)} • చెల్లింపు రుసుము",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = VioletPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = LavenderSurfaceVariant),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = settings.paymentNote.ifBlank {
+                                "Pay ${formatInr(feeAmountInr)} via UPI / PhonePe / GPay and submit Transaction ID (UTR) for Admin activation."
+                            },
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (settings.paymentUpiId.isNotBlank()) {
+                            Text(
+                                text = "UPI ID: ${settings.paymentUpiId}",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = VioletPrimary
+                            )
+                        }
+                        if (settings.supportPhone.isNotBlank()) {
+                            Text(
+                                text = "Admin Phone / WhatsApp: ${settings.supportPhone}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+
+                if (scopeLatestPayment != null && scopeLatestPayment.statusEnum == PaymentStatus.PENDING) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = AmberContainer),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Verification Pending • ఆమోదం కోసం వేచి ఉంది",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberPending
+                            )
+                            Text(
+                                text = "UTR: ${scopeLatestPayment.upiReference} (${formatInr(scopeLatestPayment.amountInr)}). Admin will activate your pass shortly.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                } else if (scopeLatestPayment != null && scopeLatestPayment.statusEnum == PaymentStatus.REJECTED) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = CoralContainer),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "Last payment (${scopeLatestPayment.upiReference}) was rejected: ${scopeLatestPayment.adminNote.ifBlank { "Please re-check UTR or contact Admin." }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CoralBooked,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (settings.paymentUpiId.contains("@")) {
+                        Button(
+                            onClick = {
+                                openUpiPaymentApp(
+                                    context = context,
+                                    upiId = settings.paymentUpiId,
+                                    amountInr = feeAmountInr,
+                                    transactionNote = "Mancherial To-Let ${effectiveScope.labelEn} (${userProfile.phone.ifBlank { userProfile.name }})"
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                            modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("pay_upi_app_button")
+                        ) {
+                            Text("Pay ${formatInr(feeAmountInr)} UPI", maxLines = 1)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            openWhatsAppDirect(
+                                context = context,
+                                phone = settings.supportPhone,
+                                customMessage = "Hello Admin, I paid ₹$feeAmountInr (${effectiveScope.labelEn}) for Mancherial To-Let (${userProfile.name}, ${userProfile.phone}). Please activate my pass."
+                            )
+                        },
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("pay_whatsapp_admin_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("WhatsApp", maxLines = 1)
+                    }
+                }
+
+                if (!hasPending) {
+                    HorizontalDivider()
+                    OutlinedTextField(
+                        value = upiReference,
+                        onValueChange = { upiReference = it.take(60) },
+                        label = { Text("UPI Transaction ID / UTR *") },
+                        placeholder = { Text("e.g. 432198765432") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("payment_utr_input")
+                    )
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it.take(300) },
+                        label = { Text("Note / PhonePe Name (Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (!hasPending) {
+                Button(
+                    onClick = { onSubmitPayment(upiReference, note) },
+                    enabled = !isSubmitting && upiReference.trim().length >= 4,
+                    modifier = Modifier.testTag("submit_payment_button")
+                ) {
+                    Text(if (isSubmitting) "Submitting..." else "Submit Payment")
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text("OK") }
+            }
+        },
+        dismissButton = {
+            if (!hasPending) {
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    )
+}
+
+@Composable
+fun AdminSecurityGateDialog(
+    adminEmail: String,
+    securityConfig: AdminSecurityConfig,
+    onVerified: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    var pinInput by remember { mutableStateOf("") }
+    var pinPassed by remember { mutableStateOf(!securityConfig.pinEnabled || securityConfig.pinHash.isBlank()) }
+    var googlePassed by remember { mutableStateOf(!securityConfig.requireGoogleReauthOnAdmin) }
+    var failedAttempts by remember { mutableIntStateOf(0) }
+    var lockoutRemainingSec by remember { mutableIntStateOf(0) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isVerifyingGoogle by remember { mutableStateOf(false) }
+
+    LaunchedEffect(lockoutRemainingSec) {
+        if (lockoutRemainingSec > 0) {
+            delay(1000)
+            lockoutRemainingSec -= 1
+        }
+    }
+
+    LaunchedEffect(pinPassed, googlePassed) {
+        if (pinPassed && googlePassed) {
+            onVerified()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Security, contentDescription = null, tint = VioletPrimary)
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text("Admin Security Check", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = adminEmail.ifBlank { "Authorized Admin Only" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Verify your identity to unlock Admin Controls.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                if (securityConfig.pinEnabled && securityConfig.pinHash.isNotBlank() && !pinPassed) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
+                        label = { Text("Enter Admin Security PIN") },
+                        leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        enabled = lockoutRemainingSec == 0,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_gate_pin_input")
+                    )
+
+                    Button(
+                        onClick = {
+                            if (lockoutRemainingSec > 0) return@Button
+                            if (AuthManager.verifyAdminPin(pinInput, securityConfig)) {
+                                errorMsg = null
+                                pinPassed = true
+                            } else {
+                                failedAttempts += 1
+                                pinInput = ""
+                                if (failedAttempts >= 5) {
+                                    lockoutRemainingSec = 30
+                                    failedAttempts = 0
+                                    errorMsg = "Too many wrong PIN attempts. Wait 30 seconds."
+                                } else {
+                                    errorMsg = "Incorrect Admin PIN (${5 - failedAttempts} tries left)."
+                                }
+                            }
+                        },
+                        enabled = lockoutRemainingSec == 0 && pinInput.length >= 4,
+                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("admin_gate_unlock_pin_button")
+                    ) {
+                        Text(
+                            if (lockoutRemainingSec > 0) "Locked (${lockoutRemainingSec}s)"
+                            else "Unlock with PIN"
+                        )
+                    }
+                } else if (securityConfig.pinEnabled && pinPassed) {
+                    Text(
+                        text = "✓ Admin PIN verified",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = VioletPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (securityConfig.requireGoogleReauthOnAdmin || (securityConfig.pinEnabled && !pinPassed)) {
+                    OutlinedButton(
+                        onClick = {
+                            errorMsg = null
+                            isVerifyingGoogle = true
+                            AuthManager.reauthenticateAdminWithGoogle(
+                                context = context,
+                                credentialManager = credentialManager,
+                                expectedEmail = adminEmail.ifBlank { AuthManager.BOOTSTRAPPED_ADMIN_EMAIL },
+                                onSuccess = {
+                                    isVerifyingGoogle = false
+                                    googlePassed = true
+                                    if (!securityConfig.requireGoogleReauthOnAdmin) {
+                                        // Verified Google identity also allows PIN recovery if only PIN was enabled
+                                        pinPassed = true
+                                    }
+                                },
+                                onError = { msg ->
+                                    isVerifyingGoogle = false
+                                    errorMsg = msg
+                                },
+                                onCancelled = { isVerifyingGoogle = false },
+                                scope = scope
+                            )
+                        },
+                        enabled = !isVerifyingGoogle,
+                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("admin_gate_google_verify_button")
+                    ) {
+                        if (isVerifyingGoogle) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.padding(end = 8.dp))
+                            Text("Verifying Google Account...")
+                        } else {
+                            Text(
+                                if (securityConfig.requireGoogleReauthOnAdmin) "Verify with Google Sign-In"
+                                else "Forgot PIN? Verify with Google"
+                            )
+                        }
+                    }
+                }
+
+                if (!errorMsg.isNullOrBlank()) {
+                    Text(
+                        text = errorMsg!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CoralBooked,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    )
 }

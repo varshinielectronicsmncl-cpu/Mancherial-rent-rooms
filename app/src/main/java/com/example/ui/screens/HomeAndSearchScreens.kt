@@ -77,6 +77,15 @@ import com.example.ui.components.MancherialGradientHeader
 import com.example.ui.components.MoreFiltersBottomSheet
 import com.example.ui.components.PhysicalInspectionDisclaimerCard
 import com.example.ui.components.RoomListingCard
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.model.applySearchRoomLimit
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberPending
+import com.example.ui.theme.EmeraldAvailable
+import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.LavenderBackground
 import com.example.ui.theme.LavenderSurfaceVariant
 import com.example.ui.theme.TealAccent
@@ -101,11 +110,24 @@ fun HomeScreen(
     onRoomClick: (RoomListing) -> Unit,
     onToggleFavourite: (String) -> Unit,
     onReportRoom: (RoomListing) -> Unit,
-    onPostRoomClick: () -> Unit
+    onPostRoomClick: () -> Unit,
+    hasActivePaidPass: Boolean = false,
+    isAdminUser: Boolean = false,
+    adminPreviewLimit: Boolean = true,
+    onToggleAdminPreviewLimit: (Boolean) -> Unit = {},
+    requiresPaidContactPass: Boolean = false,
+    onRequirePaidPass: () -> Unit = {},
+    onRequireMoreRoomsPass: () -> Unit = {},
+    onQuickEnableSearchLimit: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showMoreFilters by remember { mutableStateOf(false) }
     var filtersExpanded by remember { mutableStateOf(true) }
+    val effectivePaidPassForHome = if (isAdminUser && adminPreviewLimit) false else hasActivePaidPass
+    val homeLimitResult = remember(filteredRooms, settings, effectivePaidPassForHome) {
+        applySearchRoomLimit(filteredRooms, settings, effectivePaidPassForHome)
+    }
+    val moreRoomsFee = settings.effectiveSearchPaidAmount
 
     val dynamicRoomLocalities = (roomsUiState as? UiState.Success)?.data
         ?.map { it.locality.trim() }
@@ -423,6 +445,49 @@ fun HomeScreen(
                 }
             }
 
+            // Admin Quick Preview / Live Status Toggle on Home too
+            if (isAdminUser) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (settings.searchLimitEnabled) {
+                            FilterChip(
+                                selected = adminPreviewLimit,
+                                onClick = { onToggleAdminPreviewLimit(true) },
+                                label = { Text("Preview Limit (${settings.freeSearchRoomLimit})") }
+                            )
+                            FilterChip(
+                                selected = !adminPreviewLimit,
+                                onClick = { onToggleAdminPreviewLimit(false) },
+                                label = { Text("Show All (Admin)") }
+                            )
+                        } else {
+                            Surface(
+                                color = AmberContainer,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "Room Limit is OFF in Settings",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AmberPending,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            FilterChip(
+                                selected = false,
+                                onClick = onQuickEnableSearchLimit,
+                                label = { Text("Enable ${settings.freeSearchRoomLimit}-Room Limit") }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Results Header
             item {
                 Row(
@@ -431,24 +496,78 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${filteredRooms.size} Rooms Found • గదులు",
+                        text = when {
+                            homeLimitResult.isLimited ->
+                                "Showing ${homeLimitResult.visibleRooms.size} of ${homeLimitResult.totalCount} Rooms"
+                            settings.searchLimitEnabled && !effectivePaidPassForHome ->
+                                "${homeLimitResult.totalCount} Rooms Found (Limit: ${settings.freeSearchRoomLimit})"
+                            else -> "${homeLimitResult.totalCount} Rooms Found • గదులు"
+                        },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
-                    if (filter.locality != "All Areas" ||
-                        filter.roomType != "All" ||
-                        filter.maxRent != null ||
-                        filter.minRent != null ||
-                        filter.searchQuery.isNotBlank() ||
-                        filter.showBooked ||
-                        filter.activeExtraFilterCount > 0
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Filtered",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TealAccent,
-                            fontWeight = FontWeight.Bold
-                        )
+                        if (filter.locality != "All Areas" ||
+                            filter.roomType != "All" ||
+                            filter.maxRent != null ||
+                            filter.minRent != null ||
+                            filter.searchQuery.isNotBlank() ||
+                            filter.showBooked ||
+                            filter.activeExtraFilterCount > 0
+                        ) {
+                            Text(
+                                text = "Filtered",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TealAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (homeLimitResult.isLimited) {
+                            if (settings.searchPaidUnlockEnabled) {
+                                Surface(
+                                    color = VioletPrimary,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onRequireMoreRoomsPass() }
+                                        .testTag("home_top_unlock_more_rooms_pill")
+                                ) {
+                                    Text(
+                                        text = "+${homeLimitResult.lockedExtraCount} More (${formatInr(moreRoomsFee)})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "+${homeLimitResult.lockedExtraCount} locked",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VioletPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else if (!isAdminUser && hasActivePaidPass && settings.searchLimitEnabled &&
+                            filteredRooms.size > settings.freeSearchRoomLimit
+                        ) {
+                            Surface(
+                                color = EmeraldContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "More Rooms Pass Active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldAvailable,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -485,17 +604,81 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        items(filteredRooms, key = { it.roomId }) { room ->
+                        items(homeLimitResult.visibleRooms, key = { it.roomId }) { room ->
                             RoomListingCard(
                                 room = room,
                                 isFavourite = favouriteRoomIds.contains(room.roomId),
                                 language = language,
                                 onViewDetails = { onRoomClick(room) },
-                                onCallOwner = { dialPhone(context, room.ownerPhone) },
-                                onWhatsAppOwner = { openWhatsApp(context, room.ownerPhone, room.title) },
+                                onCallOwner = {
+                                    if (requiresPaidContactPass) onRequirePaidPass()
+                                    else dialPhone(context, room.ownerPhone)
+                                },
+                                onWhatsAppOwner = {
+                                    if (requiresPaidContactPass) onRequirePaidPass()
+                                    else openWhatsApp(context, room.ownerPhone, room.title)
+                                },
                                 onToggleFavourite = { onToggleFavourite(room.roomId) },
                                 onReportListing = { onReportRoom(room) }
                             )
+                        }
+
+                        if (homeLimitResult.isLimited) {
+                            item {
+                                Card(
+                                    shape = RoundedCornerShape(20.dp),
+                                    colors = CardDefaults.cardColors(containerColor = LavenderSurfaceVariant),
+                                    modifier = Modifier.fillMaxWidth().testTag("home_more_rooms_limit_card")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Lock, contentDescription = null, tint = VioletPrimary)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = if (settings.searchPaidUnlockEnabled) {
+                                                    "${homeLimitResult.lockedExtraCount} More Rooms Available • అదనపు గదులు"
+                                                } else {
+                                                    "Showing Top ${homeLimitResult.visibleRooms.size} of ${homeLimitResult.totalCount} Rooms"
+                                                },
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = VioletPrimary
+                                            )
+                                        }
+                                        Text(
+                                            text = if (settings.searchPaidUnlockEnabled) {
+                                                if (language == AppLanguage.TE) {
+                                                    "ఉచిత వ్యూలో ${homeLimitResult.visibleRooms.size} గదులు మాత్రమే కనిపిస్తాయి. మొత్తం ${homeLimitResult.totalCount} గదులు చూడటానికి ${formatInr(moreRoomsFee)} చెల్లించి పాస్ పొందండి."
+                                                } else {
+                                                    "Free view shows up to ${homeLimitResult.visibleRooms.size} rooms. Unlock all ${homeLimitResult.totalCount} rooms for ${formatInr(moreRoomsFee)}."
+                                                }
+                                            } else {
+                                                "Admin has set display to ${homeLimitResult.visibleRooms.size} rooms (Paid unlock is currently OFF). Refine your area or rent filter to narrow results."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (settings.searchPaidUnlockEnabled) {
+                                            Button(
+                                                onClick = onRequireMoreRoomsPass,
+                                                colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .minimumInteractiveComponentSize()
+                                                    .testTag("home_unlock_more_search_rooms_button")
+                                            ) {
+                                                Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Unlock All ${homeLimitResult.totalCount} Rooms (${formatInr(moreRoomsFee)})")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -517,7 +700,15 @@ fun SearchRoomsScreen(
     onResetFilters: () -> Unit,
     onRoomClick: (RoomListing) -> Unit,
     onToggleFavourite: (String) -> Unit,
-    onReportRoom: (RoomListing) -> Unit
+    onReportRoom: (RoomListing) -> Unit,
+    hasActivePaidPass: Boolean = false,
+    isAdminUser: Boolean = false,
+    adminPreviewLimit: Boolean = true,
+    onToggleAdminPreviewLimit: (Boolean) -> Unit = {},
+    requiresPaidContactPass: Boolean = false,
+    onRequirePaidPass: () -> Unit = {},
+    onRequireMoreRoomsPass: () -> Unit = {},
+    onQuickEnableSearchLimit: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val dynamicRoomLocalities = (roomsUiState as? UiState.Success)?.data
@@ -527,6 +718,11 @@ fun SearchRoomsScreen(
     val areas = remember(settings.localities, dynamicRoomLocalities) {
         (listOf("All Areas") + settings.localities + dynamicRoomLocalities).distinct()
     }
+    val effectivePaidPassForSearch = if (isAdminUser && adminPreviewLimit) false else hasActivePaidPass
+    val searchLimitResult = remember(filteredRooms, settings, effectivePaidPassForSearch) {
+        applySearchRoomLimit(filteredRooms, settings, effectivePaidPassForSearch)
+    }
+    val moreRoomsFee = settings.effectiveSearchPaidAmount
 
     Column(
         modifier = Modifier
@@ -569,7 +765,7 @@ fun SearchRoomsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             areas.forEach { area ->
@@ -578,6 +774,49 @@ fun SearchRoomsScreen(
                     onClick = { onUpdateFilter { it.copy(locality = area) } },
                     label = { Text(Strings.localizeOption(area, language)) }
                 )
+            }
+        }
+
+        // Admin Quick Preview / Live Status Toggle so Admin always sees whether Room Limit is ON or OFF
+        if (isAdminUser) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (settings.searchLimitEnabled) {
+                    FilterChip(
+                        selected = adminPreviewLimit,
+                        onClick = { onToggleAdminPreviewLimit(true) },
+                        label = { Text("Preview Limit (${settings.freeSearchRoomLimit})") }
+                    )
+                    FilterChip(
+                        selected = !adminPreviewLimit,
+                        onClick = { onToggleAdminPreviewLimit(false) },
+                        label = { Text("Show All (Admin)") }
+                    )
+                } else {
+                    Surface(
+                        color = AmberContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "Room Limit is OFF in Settings",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AmberPending,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = onQuickEnableSearchLimit,
+                        label = { Text("Enable ${settings.freeSearchRoomLimit}-Room Limit") }
+                    )
+                }
             }
         }
 
@@ -596,17 +835,144 @@ fun SearchRoomsScreen(
                     )
                 }
             } else {
-                items(filteredRooms, key = { it.roomId }) { room ->
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when {
+                                searchLimitResult.isLimited ->
+                                    "Showing ${searchLimitResult.visibleRooms.size} of ${searchLimitResult.totalCount} Rooms"
+                                settings.searchLimitEnabled && !effectivePaidPassForSearch ->
+                                    "${searchLimitResult.totalCount} Matching Rooms (Limit: ${settings.freeSearchRoomLimit})"
+                                else -> "${searchLimitResult.totalCount} Matching Rooms"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (searchLimitResult.isLimited) {
+                            if (settings.searchPaidUnlockEnabled) {
+                                Surface(
+                                    color = VioletPrimary,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onRequireMoreRoomsPass() }
+                                        .testTag("top_unlock_more_rooms_pill")
+                                ) {
+                                    Text(
+                                        text = "+${searchLimitResult.lockedExtraCount} More (${formatInr(moreRoomsFee)})",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "+${searchLimitResult.lockedExtraCount} locked",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VioletPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else if (!isAdminUser && hasActivePaidPass && settings.searchLimitEnabled &&
+                            filteredRooms.size > settings.freeSearchRoomLimit
+                        ) {
+                            Surface(
+                                color = EmeraldContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "More Rooms Pass Active",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldAvailable,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                items(searchLimitResult.visibleRooms, key = { it.roomId }) { room ->
                     RoomListingCard(
                         room = room,
                         isFavourite = favouriteRoomIds.contains(room.roomId),
                         language = language,
                         onViewDetails = { onRoomClick(room) },
-                        onCallOwner = { dialPhone(context, room.ownerPhone) },
-                        onWhatsAppOwner = { openWhatsApp(context, room.ownerPhone, room.title) },
+                        onCallOwner = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else dialPhone(context, room.ownerPhone)
+                        },
+                        onWhatsAppOwner = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else openWhatsApp(context, room.ownerPhone, room.title)
+                        },
                         onToggleFavourite = { onToggleFavourite(room.roomId) },
                         onReportListing = { onReportRoom(room) }
                     )
+                }
+
+                if (searchLimitResult.isLimited) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = LavenderSurfaceVariant),
+                            modifier = Modifier.fillMaxWidth().testTag("search_more_rooms_limit_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = VioletPrimary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (settings.searchPaidUnlockEnabled) {
+                                            "${searchLimitResult.lockedExtraCount} More Rooms Available • అదనపు గదులు"
+                                        } else {
+                                            "Showing Top ${searchLimitResult.visibleRooms.size} of ${searchLimitResult.totalCount} Rooms"
+                                        },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = VioletPrimary
+                                    )
+                                }
+                                Text(
+                                    text = if (settings.searchPaidUnlockEnabled) {
+                                        if (language == AppLanguage.TE) {
+                                            "ఉచిత సెర్చ్‌లో ${searchLimitResult.visibleRooms.size} గదులు మాత్రమే కనిపిస్తాయి. మొత్తం ${searchLimitResult.totalCount} గదులు చూడటానికి ${formatInr(moreRoomsFee)} చెల్లించి పాస్ పొందండి."
+                                        } else {
+                                            "Free search shows up to ${searchLimitResult.visibleRooms.size} rooms. Unlock all ${searchLimitResult.totalCount} matching rooms for ${formatInr(moreRoomsFee)}."
+                                        }
+                                    } else {
+                                        "Admin has set search display to ${searchLimitResult.visibleRooms.size} rooms (Paid unlock is currently OFF). Refine your area or rent filter to narrow results."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (settings.searchPaidUnlockEnabled) {
+                                    Button(
+                                        onClick = onRequireMoreRoomsPass,
+                                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("unlock_more_search_rooms_button")
+                                    ) {
+                                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Unlock All ${searchLimitResult.totalCount} Rooms (${formatInr(moreRoomsFee)})")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

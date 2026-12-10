@@ -21,8 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.Help
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Call
@@ -44,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -64,6 +67,7 @@ import com.example.model.AppLanguage
 import com.example.model.AppNotification
 import com.example.model.AppSettings
 import com.example.model.EnquiryItem
+import com.example.model.PaidScope
 import com.example.model.RoomListing
 import com.example.model.UiState
 import com.example.model.UserProfile
@@ -81,9 +85,12 @@ import com.example.ui.theme.LavenderSurfaceVariant
 import com.example.ui.theme.PinkDeep
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.VioletPrimary
+import com.example.ui.theme.WhatsAppGreen
 import com.example.util.dialPhone
+import com.example.util.formatInr
 import com.example.util.formatPostedDate
 import com.example.util.openWhatsApp
+import com.example.util.openWhatsAppDirect
 import com.example.viewmodel.WorkspaceMode
 
 @Composable
@@ -95,7 +102,9 @@ fun FavouritesScreen(
     onRoomClick: (RoomListing) -> Unit,
     onToggleFavourite: (String) -> Unit,
     onReportRoom: (RoomListing) -> Unit,
-    onExploreClick: () -> Unit
+    onExploreClick: () -> Unit,
+    requiresPaidContactPass: Boolean = false,
+    onRequirePaidPass: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val favRooms = remember(allRoomsUi, favouriteIds) {
@@ -130,8 +139,14 @@ fun FavouritesScreen(
                         isFavourite = true,
                         language = language,
                         onViewDetails = { onRoomClick(room) },
-                        onCallOwner = { dialPhone(context, room.ownerPhone) },
-                        onWhatsAppOwner = { openWhatsApp(context, room.ownerPhone, room.title) },
+                        onCallOwner = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else dialPhone(context, room.ownerPhone)
+                        },
+                        onWhatsAppOwner = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else openWhatsApp(context, room.ownerPhone, room.title)
+                        },
                         onToggleFavourite = { onToggleFavourite(room.roomId) },
                         onReportListing = { onReportRoom(room) }
                     )
@@ -335,16 +350,41 @@ fun HelpSupportScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Customer Support • సహాయ కేంద్రం", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    Text("Phone: ${settings.supportPhone}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Phone / WhatsApp: ${settings.supportPhone}", style = MaterialTheme.typography.bodyMedium)
                     Text("Email: ${settings.supportEmail}", style = MaterialTheme.typography.bodyMedium)
-                    Button(
-                        onClick = { dialPhone(context, settings.supportPhone) },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
-                    ) {
-                        Icon(Icons.Default.Call, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Call Support")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { dialPhone(context, settings.supportPhone) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("help_call_support_button")
+                        ) {
+                            Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Call Support")
+                        }
+                        Button(
+                            onClick = {
+                                openWhatsAppDirect(
+                                    context = context,
+                                    phone = settings.supportPhone,
+                                    customMessage = "Hello Mancherial To-Let Support, I need help."
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("help_whatsapp_support_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("WhatsApp")
+                        }
                     }
                 }
             }
@@ -380,7 +420,10 @@ private fun FaqCard(q: String, a: String) {
 @Composable
 fun ProfileScreen(
     userProfile: UserProfile?,
+    settings: AppSettings = AppSettings(),
     isAdminUser: Boolean,
+    previewPaidLocks: Boolean = false,
+    onTogglePreviewPaidLocks: (Boolean) -> Unit = {},
     language: AppLanguage,
     unreadNotifications: Int,
     onLanguageSelected: (AppLanguage) -> Unit,
@@ -388,6 +431,7 @@ fun ProfileScreen(
     onOpenMyEnquiries: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenHelpSupport: () -> Unit,
+    onOpenPaidPass: (PaidScope) -> Unit = {},
     onSwitchWorkspace: (WorkspaceMode) -> Unit,
     onBecomeOwnerClick: () -> Unit,
     onLogout: () -> Unit
@@ -467,6 +511,93 @@ fun ProfileScreen(
                 }
             }
 
+            val anyPaidPlanVisible = settings.isOwnerPaidRequired ||
+                settings.isUserPaidRequired ||
+                (settings.searchLimitEnabled && settings.searchPaidUnlockEnabled) ||
+                userProfile?.paidAccessActive == true ||
+                userProfile?.ownerPassActive == true ||
+                userProfile?.userPassActive == true ||
+                userProfile?.searchRoomsPassActive == true
+
+            if ((!isAdminUser || previewPaidLocks) && anyPaidPlanVisible) {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (userProfile?.paidAccessActive == true) EmeraldContainer else Color.White
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.AccountBalanceWallet,
+                                contentDescription = null,
+                                tint = if (userProfile?.paidAccessActive == true) EmeraldAvailable else VioletPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (userProfile?.paidAccessActive == true) {
+                                    "Full Paid Pass Active (${formatInr(userProfile.paidPlanAmountInr)})"
+                                } else {
+                                    "Paid Access Plans • చెల్లింపు పాస్‌లు"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (userProfile?.paidAccessActive == true) {
+                            Text(
+                                text = "Your account has full access to all Owner, User & Search features.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            if (settings.isOwnerPaidRequired) {
+                                val ownerActive = userProfile?.hasPassFor(PaidScope.OWNER_LISTING) == true
+                                if (ownerActive) {
+                                    Text("✓ Owner Room Post Pass Active", style = MaterialTheme.typography.labelLarge, color = EmeraldAvailable, fontWeight = FontWeight.Bold)
+                                } else {
+                                    Button(
+                                        onClick = { onOpenPaidPass(PaidScope.OWNER_LISTING) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("profile_pay_owner_pass_button")
+                                    ) {
+                                        Text("Owner Post Pass • ${formatInr(settings.effectiveOwnerPaidAmount)}")
+                                    }
+                                }
+                            }
+                            if (settings.isUserPaidRequired) {
+                                val userActive = userProfile?.hasPassFor(PaidScope.USER_ACCESS) == true
+                                if (userActive) {
+                                    Text("✓ User Contact Pass Active", style = MaterialTheme.typography.labelLarge, color = EmeraldAvailable, fontWeight = FontWeight.Bold)
+                                } else {
+                                    Button(
+                                        onClick = { onOpenPaidPass(PaidScope.USER_ACCESS) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("profile_pay_user_pass_button")
+                                    ) {
+                                        Text("User Contact Pass • ${formatInr(settings.effectiveUserPaidAmount)}")
+                                    }
+                                }
+                            }
+                            if (settings.searchLimitEnabled && settings.searchPaidUnlockEnabled) {
+                                val searchActive = userProfile?.hasPassFor(PaidScope.SEARCH_ROOMS) == true
+                                if (searchActive) {
+                                    Text("✓ Unlimited Search Rooms Active", style = MaterialTheme.typography.labelLarge, color = EmeraldAvailable, fontWeight = FontWeight.Bold)
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { onOpenPaidPass(PaidScope.SEARCH_ROOMS) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("profile_pay_search_pass_button")
+                                    ) {
+                                        Text("Unlock More Rooms • ${formatInr(settings.effectiveSearchPaidAmount)}")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Workspaces Card
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -505,6 +636,27 @@ fun ProfileScreen(
                             Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(Strings.adminPanel.get(language), fontWeight = FontWeight.Bold)
+                        }
+
+                        HorizontalDivider()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Test Paid Locks on This Phone", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Preview Owner & User payment gates as a non-paid user",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = previewPaidLocks,
+                                onCheckedChange = onTogglePreviewPaidLocks,
+                                modifier = Modifier.testTag("admin_preview_paid_locks_switch")
+                            )
                         }
                     }
                 }

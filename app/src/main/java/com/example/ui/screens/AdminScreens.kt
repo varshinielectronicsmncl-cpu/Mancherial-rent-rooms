@@ -80,9 +80,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.example.model.AccountStatus
+import com.example.model.AdminSecurityConfig
 import com.example.model.AppLanguage
 import com.example.model.AppSettings
+import com.example.model.PaidScope
+import com.example.model.PaymentRequest
+import com.example.model.PaymentStatus
 import com.example.model.ReportItem
 import com.example.model.ReportStatus
 import com.example.model.RoomApproval
@@ -97,6 +106,7 @@ import com.example.ui.components.AvailabilityBadge
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MancherialGradientHeader
 import com.example.ui.components.StatusChip
+import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.AmberPending
 import com.example.ui.theme.CoralBooked
 import com.example.ui.theme.CoralContainer
@@ -119,18 +129,24 @@ fun AdminDashboardScreen(
     allRoomsUi: UiState<List<RoomListing>>,
     allUsersUi: UiState<List<UserProfile>>,
     allReportsUi: UiState<List<ReportItem>>,
+    allPaymentsUi: UiState<List<PaymentRequest>> = UiState.Success(emptyList()),
+    securityConfig: AdminSecurityConfig = AdminSecurityConfig(),
     language: AppLanguage,
     onLanguageSelected: (AppLanguage) -> Unit,
     onApproveRoom: (RoomListing) -> Unit,
     onRejectRoom: (RoomListing) -> Unit,
+    onHandlePayment: (PaymentRequest, PaymentStatus, String) -> Unit = { _, _, _ -> },
     onViewRoom: (RoomListing) -> Unit,
     onOpenRoomsTab: () -> Unit,
+    onOpenSettingsTab: () -> Unit = {},
+    onLockAdmin: () -> Unit = {},
     onExitAdmin: () -> Unit
 ) {
     val context = LocalContext.current
     val rooms = (allRoomsUi as? UiState.Success)?.data ?: emptyList()
     val users = (allUsersUi as? UiState.Success)?.data ?: emptyList()
     val reports = (allReportsUi as? UiState.Success)?.data ?: emptyList()
+    val payments = (allPaymentsUi as? UiState.Success)?.data ?: emptyList()
 
     val totalUsers = users.size
     val totalOwners = users.count { it.roleEnum == UserRole.OWNER }
@@ -138,6 +154,7 @@ fun AdminDashboardScreen(
     val bookedRooms = rooms.count { it.availabilityEnum == RoomAvailability.BOOKED }
     val pendingApprovals = rooms.filter { it.approvalEnum == RoomApproval.PENDING }
     val openReports = reports.count { it.statusEnum == ReportStatus.OPEN }
+    val pendingPayments = payments.filter { it.statusEnum == PaymentStatus.PENDING }
 
     Column(
         modifier = Modifier
@@ -152,19 +169,67 @@ fun AdminDashboardScreen(
             onLanguageSelected = onLanguageSelected
         ) {
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = onExitAdmin,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.testTag("exit_admin_button")
-            ) {
-                Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Exit Admin Panel")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onExitAdmin,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.testTag("exit_admin_button")
+                ) {
+                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Exit Admin Panel")
+                }
+                OutlinedButton(
+                    onClick = onLockAdmin,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.testTag("lock_admin_button")
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Lock")
+                }
             }
         }
 
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (securityConfig.pinEnabled || securityConfig.requireGoogleReauthOnAdmin) {
+                        EmeraldContainer
+                    } else Color.White
+                )
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Security, contentDescription = null, tint = VioletPrimary)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Admin Sign-In Security", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = onOpenSettingsTab) {
+                            Text("Configure")
+                        }
+                    }
+                    Text(
+                        text = buildString {
+                            append("Verified Google Admin: Active")
+                            append(" • PIN Lock: ")
+                            append(if (securityConfig.pinEnabled && securityConfig.pinHash.isNotBlank()) "ON" else "OFF")
+                            append(" • Google Re-Verify: ")
+                            append(if (securityConfig.requireGoogleReauthOnAdmin) "ON" else "OFF")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AdminMetricCard("Total Users", "$totalUsers", VioletPrimary, Modifier.weight(1f))
                 AdminMetricCard("Total Owners", "$totalOwners", TealAccent, Modifier.weight(1f))
@@ -177,7 +242,82 @@ fun AdminDashboardScreen(
                 AdminMetricCard("Booked Rooms", "$bookedRooms", PinkDeep, Modifier.weight(1f))
                 AdminMetricCard("Pending Approvals", "${pendingApprovals.size}", AmberPending, Modifier.weight(1f))
             }
-            AdminMetricCard("Open Fake/Complaint Reports", "$openReports", CoralBooked, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdminMetricCard("Open Reports", "$openReports", CoralBooked, Modifier.weight(1f))
+                AdminMetricCard("Pending Payments", "${pendingPayments.size}", TealAccent, Modifier.weight(1f))
+            }
+
+            if (pendingPayments.isNotEmpty()) {
+                Text("Pending Paid Pass Approvals (${pendingPayments.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                pendingPayments.forEach { pay ->
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${pay.userName} • ${formatInr(pay.amountInr)}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                StatusChip(pay.purposeEnum.labelEn, LavenderSurfaceVariant, VioletPrimary)
+                            }
+                            Text("UTR / Ref: ${pay.upiReference}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = VioletPrimary)
+                            Text("Phone: ${pay.userPhone.ifBlank { "N/A" }} • ${pay.note.ifBlank { "No note" }}", style = MaterialTheme.typography.labelSmall)
+                            if (pay.userPhone.isNotBlank()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { dialPhone(context, pay.userPhone) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Call User")
+                                    }
+                                    Button(
+                                        onClick = {
+                                            openWhatsAppDirect(
+                                                context = context,
+                                                phone = pay.userPhone,
+                                                customMessage = "Hello ${pay.userName}, regarding your ₹${pay.amountInr} payment (UTR: ${pay.upiReference}) on Mancherial To-Let."
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("WhatsApp")
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { onHandlePayment(pay, PaymentStatus.APPROVED, "Verified by Admin") },
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldAvailable),
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("admin_approve_pay_${pay.paymentId}")
+                                ) {
+                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Approve & Activate")
+                                }
+                                OutlinedButton(
+                                    onClick = { onHandlePayment(pay, PaymentStatus.REJECTED, "Invalid UTR / Not received") },
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralBooked),
+                                    modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("admin_reject_pay_${pay.paymentId}")
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Reject")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -535,6 +675,7 @@ fun AdminRoomsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminUsersScreen(
     allUsersUi: UiState<List<UserProfile>>,
@@ -542,6 +683,7 @@ fun AdminUsersScreen(
     language: AppLanguage,
     onLanguageSelected: (AppLanguage) -> Unit,
     onToggleBlockUser: (UserProfile) -> Unit,
+    onTogglePaidAccess: (UserProfile) -> Unit = {},
     onDeleteUser: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -569,16 +711,19 @@ fun AdminUsersScreen(
     Column(modifier = Modifier.fillMaxSize().background(LavenderBackground)) {
         MancherialGradientHeader(
             title = "Admin: Users & Owners",
-            subtitle = "Inspect accounts, block abusers, or remove users",
+            subtitle = "Inspect accounts, paid passes, block abusers, or remove users",
             language = language,
             onLanguageSelected = onLanguageSelected
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf("ALL", "USER", "OWNER", "BLOCKED").forEach { tab ->
+            listOf("ALL", "USER", "OWNER", "PAID", "BLOCKED").forEach { tab ->
                 FilterChip(
                     selected = roleFilter == tab,
                     onClick = { roleFilter = tab },
@@ -597,6 +742,7 @@ fun AdminUsersScreen(
                     when (roleFilter) {
                         "USER" -> u.roleEnum == UserRole.USER
                         "OWNER" -> u.roleEnum == UserRole.OWNER
+                        "PAID" -> u.paidAccessActive || u.ownerPassActive || u.userPassActive || u.searchRoomsPassActive
                         "BLOCKED" -> u.statusEnum == AccountStatus.BLOCKED
                         else -> true
                     }
@@ -607,6 +753,7 @@ fun AdminUsersScreen(
                 ) {
                     items(filtered, key = { it.userId }) { user ->
                         val isSelf = user.userId == currentAdminUid
+                        val hasAnyPass = user.paidAccessActive || user.ownerPassActive || user.userPassActive || user.searchRoomsPassActive
                         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
@@ -615,8 +762,15 @@ fun AdminUsersScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(user.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         StatusChip(user.role, LavenderSurfaceVariant, VioletPrimary)
+                                        if (user.paidAccessActive) {
+                                            StatusChip("FULL PASS ₹${user.paidPlanAmountInr}", EmeraldContainer, EmeraldAvailable)
+                                        } else {
+                                            if (user.ownerPassActive) StatusChip("OWNER PASS", EmeraldContainer, EmeraldAvailable)
+                                            if (user.userPassActive) StatusChip("USER PASS", EmeraldContainer, EmeraldAvailable)
+                                            if (user.searchRoomsPassActive) StatusChip("MORE ROOMS", EmeraldContainer, EmeraldAvailable)
+                                        }
                                         StatusChip(
                                             user.accountStatus,
                                             if (user.statusEnum == AccountStatus.ACTIVE) EmeraldContainer else CoralContainer,
@@ -661,14 +815,20 @@ fun AdminUsersScreen(
                                     }
                                 }
                                 if (!isSelf && user.roleEnum != UserRole.ADMIN) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedButton(
+                                            onClick = { onTogglePaidAccess(user) },
+                                            modifier = Modifier.weight(1f).testTag("admin_user_paid_toggle_${user.userId}")
+                                        ) {
+                                            Text(if (hasAnyPass) "Revoke Pass" else "Activate Pass", maxLines = 1)
+                                        }
                                         OutlinedButton(
                                             onClick = { onToggleBlockUser(user) },
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Default.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text(if (user.statusEnum == AccountStatus.ACTIVE) "Block User" else "Unblock User")
+                                            Text(if (user.statusEnum == AccountStatus.ACTIVE) "Block" else "Unblock", maxLines = 1)
                                         }
                                         IconButton(onClick = { userToDelete = user }) {
                                             Icon(Icons.Default.Delete, contentDescription = "Delete User", tint = CoralBooked)
@@ -799,10 +959,12 @@ fun AdminReportsScreen(
 @Composable
 fun AdminSettingsScreen(
     settings: AppSettings,
+    securityConfig: AdminSecurityConfig = AdminSecurityConfig(),
     language: AppLanguage,
     isSubmitting: Boolean,
     onLanguageSelected: (AppLanguage) -> Unit,
     onSaveSettings: (AppSettings) -> Unit,
+    onSaveSecurityConfig: (pinEnabled: Boolean, newPin: String, requireGoogleReauth: Boolean, autoLockOnExit: Boolean) -> Unit = { _, _, _, _ -> },
     onUpdateHeroBanner: (Uri?) -> Unit,
     onSendAnnouncement: (title: String, message: String, onDone: () -> Unit) -> Unit
 ) {
@@ -810,6 +972,23 @@ fun AdminSettingsScreen(
     var supportPhone by remember(settings) { mutableStateOf(settings.supportPhone) }
     var supportEmail by remember(settings) { mutableStateOf(settings.supportEmail) }
     var maintenanceMode by remember(settings) { mutableStateOf(settings.maintenanceMode) }
+
+    var ownerPaidEnabled by remember(settings) { mutableStateOf(settings.isOwnerPaidRequired) }
+    var ownerPaidFeeText by remember(settings) { mutableStateOf(settings.effectiveOwnerPaidAmount.toString()) }
+    var userPaidEnabled by remember(settings) { mutableStateOf(settings.isUserPaidRequired) }
+    var userPaidFeeText by remember(settings) { mutableStateOf(settings.effectiveUserPaidAmount.toString()) }
+    var paymentUpiId by remember(settings) { mutableStateOf(settings.paymentUpiId) }
+    var paymentNote by remember(settings) { mutableStateOf(settings.paymentNote) }
+
+    var searchLimitEnabled by remember(settings) { mutableStateOf(settings.searchLimitEnabled) }
+    var freeSearchLimitText by remember(settings) { mutableStateOf(settings.freeSearchRoomLimit.toString()) }
+    var searchPaidUnlockEnabled by remember(settings) { mutableStateOf(settings.searchPaidUnlockEnabled) }
+    var searchPaidFeeText by remember(settings) { mutableStateOf(settings.effectiveSearchPaidAmount.toString()) }
+
+    var pinEnabled by remember(securityConfig) { mutableStateOf(securityConfig.pinEnabled) }
+    var newPinInput by remember { mutableStateOf("") }
+    var requireGoogleReauth by remember(securityConfig) { mutableStateOf(securityConfig.requireGoogleReauthOnAdmin) }
+    var autoLockOnExit by remember(securityConfig) { mutableStateOf(securityConfig.autoLockOnExit) }
 
     val localities = remember(settings) { mutableStateListOf<String>().apply { addAll(settings.localities) } }
     var newLocality by remember { mutableStateOf("") }
@@ -822,6 +1001,44 @@ fun AdminSettingsScreen(
 
     var broadcastTitle by remember { mutableStateOf("") }
     var broadcastMsg by remember { mutableStateOf("") }
+
+    fun buildUpdatedSettings(): AppSettings {
+        val ownerAmt = (ownerPaidFeeText.toLongOrNull() ?: 200L).coerceIn(1L, 100000L)
+        val userAmt = (userPaidFeeText.toLongOrNull() ?: 100L).coerceIn(1L, 100000L)
+        val searchAmt = (searchPaidFeeText.toLongOrNull() ?: 50L).coerceIn(1L, 100000L)
+        val legacyScope = when {
+            ownerPaidEnabled -> PaidScope.OWNER_LISTING
+            userPaidEnabled -> PaidScope.USER_ACCESS
+            else -> PaidScope.SEARCH_ROOMS
+        }
+        val legacyAmt = when (legacyScope) {
+            PaidScope.OWNER_LISTING -> ownerAmt
+            PaidScope.USER_ACCESS -> userAmt
+            PaidScope.SEARCH_ROOMS -> searchAmt
+        }
+        return settings.copy(
+            appNotice = appNotice,
+            supportPhone = supportPhone,
+            supportEmail = supportEmail,
+            maintenanceMode = maintenanceMode,
+            localities = localities.toList(),
+            roomCategories = categories.toList(),
+            promoBanners = promoBanners.toList(),
+            paidModeEnabled = ownerPaidEnabled || userPaidEnabled,
+            paidFeeAmountInr = legacyAmt,
+            paidScope = legacyScope.name,
+            ownerPaidEnabled = ownerPaidEnabled,
+            ownerPaidAmountInr = ownerAmt,
+            userPaidEnabled = userPaidEnabled,
+            userPaidAmountInr = userAmt,
+            paymentUpiId = paymentUpiId.trim(),
+            paymentNote = paymentNote.trim(),
+            searchLimitEnabled = searchLimitEnabled,
+            freeSearchRoomLimit = (freeSearchLimitText.toLongOrNull() ?: 5L).coerceIn(1L, 500L),
+            searchPaidUnlockEnabled = searchPaidUnlockEnabled,
+            searchPaidAmountInr = searchAmt
+        )
+    }
 
     val wallpaperPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -929,7 +1146,7 @@ fun AdminSettingsScreen(
                     OutlinedTextField(
                         value = supportPhone,
                         onValueChange = { supportPhone = it },
-                        label = { Text("Support Phone") },
+                        label = { Text("Support / WhatsApp Phone") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -947,6 +1164,351 @@ fun AdminSettingsScreen(
                     ) {
                         Text("Maintenance Mode")
                         Switch(checked = maintenanceMode, onCheckedChange = { maintenanceMode = it })
+                    }
+                }
+            }
+
+            // Separate Paid Amounts & ON/OFF (Owner Panel, User Panel, Rooms Limit)
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Paid Plans (Separate Fee per Panel)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Set separate ON/OFF switches and custom ₹ amounts for Owner Panel, User Panel, and More Search Rooms.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    HorizontalDivider()
+
+                    // 1. OWNER PANEL FEE
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("1. Owner Panel Paid Fee", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Charge room owners before posting new listings", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = ownerPaidEnabled,
+                            onCheckedChange = { checked ->
+                                ownerPaidEnabled = checked
+                                onSaveSettings(buildUpdatedSettings().copy(ownerPaidEnabled = checked, paidModeEnabled = checked || userPaidEnabled))
+                            },
+                            modifier = Modifier.testTag("admin_owner_paid_switch")
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(50L, 100L, 200L, 500L).forEach { preset ->
+                            FilterChip(
+                                selected = ownerPaidFeeText.toLongOrNull() == preset,
+                                onClick = {
+                                    ownerPaidFeeText = preset.toString()
+                                    onSaveSettings(buildUpdatedSettings().copy(ownerPaidAmountInr = preset))
+                                },
+                                label = { Text("₹$preset") }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ownerPaidFeeText,
+                        onValueChange = { ownerPaidFeeText = it.filter(Char::isDigit).take(6) },
+                        label = { Text("Owner Panel Paid Amount (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_owner_paid_fee_input")
+                    )
+
+                    HorizontalDivider()
+
+                    // 2. USER PANEL FEE
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("2. User Panel Paid Fee", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text("Charge renters to Call / WhatsApp / Enquire owners", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = userPaidEnabled,
+                            onCheckedChange = { checked ->
+                                userPaidEnabled = checked
+                                onSaveSettings(buildUpdatedSettings().copy(userPaidEnabled = checked, paidModeEnabled = ownerPaidEnabled || checked))
+                            },
+                            modifier = Modifier.testTag("admin_user_paid_switch")
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(50L, 100L, 200L, 500L).forEach { preset ->
+                            FilterChip(
+                                selected = userPaidFeeText.toLongOrNull() == preset,
+                                onClick = {
+                                    userPaidFeeText = preset.toString()
+                                    onSaveSettings(buildUpdatedSettings().copy(userPaidAmountInr = preset))
+                                },
+                                label = { Text("₹$preset") }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = userPaidFeeText,
+                        onValueChange = { userPaidFeeText = it.filter(Char::isDigit).take(6) },
+                        label = { Text("User Panel Paid Amount (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_user_paid_fee_input")
+                    )
+
+                    HorizontalDivider()
+
+                    // Shared UPI Details
+                    OutlinedTextField(
+                        value = paymentUpiId,
+                        onValueChange = { paymentUpiId = it },
+                        label = { Text("Admin UPI ID (e.g. 9908156230@ybl)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_upi_id_input")
+                    )
+                    OutlinedTextField(
+                        value = paymentNote,
+                        onValueChange = { paymentNote = it },
+                        label = { Text("Payment Instructions for Users") },
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = { onSaveSettings(buildUpdatedSettings()) },
+                        enabled = !isSubmitting,
+                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_save_paid_settings_button")
+                    ) {
+                        Text("Save Owner & User Paid Settings Live")
+                    }
+                }
+            }
+
+            // 3. Search Rooms Display Limit & More Rooms Paid Fee
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("3. Home & Search Rooms Limit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Show only 5 (or custom) rooms in Home & Search",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = searchLimitEnabled,
+                            onCheckedChange = { checked ->
+                                searchLimitEnabled = checked
+                                onSaveSettings(buildUpdatedSettings().copy(searchLimitEnabled = checked))
+                            },
+                            modifier = Modifier.testTag("admin_search_limit_switch")
+                        )
+                    }
+
+                    // Live Firestore confirmation banner so Admin always knows what is active right now
+                    Surface(
+                        color = if (settings.searchLimitEnabled) EmeraldContainer else AmberContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (settings.searchLimitEnabled) {
+                                "LIVE NOW: Showing ${settings.freeSearchRoomLimit} rooms in Search • More Unlock: ${if (settings.searchPaidUnlockEnabled) "ON (₹${settings.effectiveSearchPaidAmount})" else "OFF"}"
+                            } else {
+                                "LIVE NOW: Search Limit is OFF — All rooms are visible"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (settings.searchLimitEnabled) EmeraldAvailable else AmberPending,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(1L, 2L, 3L, 5L, 10L, 20L).forEach { preset ->
+                            FilterChip(
+                                selected = freeSearchLimitText.toLongOrNull() == preset,
+                                onClick = {
+                                    freeSearchLimitText = preset.toString()
+                                    searchLimitEnabled = true
+                                    onSaveSettings(buildUpdatedSettings().copy(searchLimitEnabled = true, freeSearchRoomLimit = preset))
+                                },
+                                label = { Text("$preset ${if (preset == 1L) "Room" else "Rooms"}") }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = freeSearchLimitText,
+                        onValueChange = { freeSearchLimitText = it.filter(Char::isDigit).take(3) },
+                        label = { Text("Custom Rooms Count in Search (e.g. 5)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_search_limit_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Paid Option for More Rooms", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Turn ON so users pay ₹${searchPaidFeeText.ifBlank { "50" }} to unlock all remaining rooms; OFF hides pay button",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = searchPaidUnlockEnabled,
+                            onCheckedChange = { checked ->
+                                searchPaidUnlockEnabled = checked
+                                val effectiveLimitOn = if (checked) true else searchLimitEnabled
+                                searchLimitEnabled = effectiveLimitOn
+                                onSaveSettings(
+                                    buildUpdatedSettings().copy(
+                                        searchLimitEnabled = effectiveLimitOn,
+                                        searchPaidUnlockEnabled = checked
+                                    )
+                                )
+                            },
+                            modifier = Modifier.testTag("admin_search_paid_unlock_switch")
+                        )
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(20L, 50L, 100L, 200L).forEach { preset ->
+                            FilterChip(
+                                selected = searchPaidFeeText.toLongOrNull() == preset,
+                                onClick = {
+                                    searchPaidFeeText = preset.toString()
+                                    onSaveSettings(buildUpdatedSettings().copy(searchPaidAmountInr = preset))
+                                },
+                                label = { Text("₹$preset") }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = searchPaidFeeText,
+                        onValueChange = { searchPaidFeeText = it.filter(Char::isDigit).take(6) },
+                        label = { Text("More Search Rooms Paid Amount (₹)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_search_paid_fee_input")
+                    )
+
+                    Button(
+                        onClick = { onSaveSettings(buildUpdatedSettings()) },
+                        enabled = !isSubmitting,
+                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_save_search_limit_button")
+                    ) {
+                        Text("Save Rooms Limit & More Fee Live")
+                    }
+                }
+            }
+
+            // Admin Sign-In & Console Security
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Security, contentDescription = null, tint = VioletPrimary)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Admin Sign-In & Console Security", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        text = "Only the authorized Admin Google account can enter Admin. Add a secret 4–6 digit PIN & Google Re-Verify lock for extra safety.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Admin Security PIN Lock", fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = pinEnabled,
+                            onCheckedChange = { pinEnabled = it },
+                            modifier = Modifier.testTag("admin_security_pin_switch")
+                        )
+                    }
+                    if (pinEnabled) {
+                        OutlinedTextField(
+                            value = newPinInput,
+                            onValueChange = { newPinInput = it.filter(Char::isDigit).take(6) },
+                            label = {
+                                Text(
+                                    if (securityConfig.pinHash.isNotBlank()) "Change Admin PIN (4–6 digits, optional)"
+                                    else "Set 4–6 Digit Admin PIN *"
+                                )
+                            },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("admin_security_pin_input")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Verify Google on Admin Open", fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Require interactive Google Sign-In confirmation to enter Admin",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = requireGoogleReauth,
+                            onCheckedChange = { requireGoogleReauth = it },
+                            modifier = Modifier.testTag("admin_security_google_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Auto-Lock Admin on Exit", fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = autoLockOnExit,
+                            onCheckedChange = { autoLockOnExit = it },
+                            modifier = Modifier.testTag("admin_security_autolock_switch")
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            onSaveSecurityConfig(pinEnabled, newPinInput, requireGoogleReauth, autoLockOnExit)
+                            newPinInput = ""
+                        },
+                        enabled = !isSubmitting,
+                        colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                        modifier = Modifier.fillMaxWidth().testTag("admin_save_security_button")
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save Admin Security Live")
                     }
                 }
             }
@@ -1005,19 +1567,7 @@ fun AdminSettingsScreen(
                         ) { Text("Add") }
                     }
                     OutlinedButton(
-                        onClick = {
-                            onSaveSettings(
-                                settings.copy(
-                                    appNotice = appNotice,
-                                    supportPhone = supportPhone,
-                                    supportEmail = supportEmail,
-                                    maintenanceMode = maintenanceMode,
-                                    localities = localities.toList(),
-                                    roomCategories = categories.toList(),
-                                    promoBanners = promoBanners.toList()
-                                )
-                            )
-                        },
+                        onClick = { onSaveSettings(buildUpdatedSettings()) },
                         enabled = !isSubmitting,
                         modifier = Modifier.fillMaxWidth().testTag("admin_save_localities_button")
                     ) {
@@ -1095,19 +1645,7 @@ fun AdminSettingsScreen(
             }
 
             Button(
-                onClick = {
-                    onSaveSettings(
-                        settings.copy(
-                            appNotice = appNotice,
-                            supportPhone = supportPhone,
-                            supportEmail = supportEmail,
-                            maintenanceMode = maintenanceMode,
-                            localities = localities.toList(),
-                            roomCategories = categories.toList(),
-                            promoBanners = promoBanners.toList()
-                        )
-                    )
-                },
+                onClick = { onSaveSettings(buildUpdatedSettings()) },
                 enabled = !isSubmitting,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(50.dp)

@@ -59,6 +59,11 @@ service cloud.firestore {
              data.role in ['USER', 'OWNER', 'ADMIN'] &&
              (!('preferredLanguage' in data) || data.preferredLanguage in ['EN', 'TE', 'BOTH']) &&
              data.accountStatus in ['ACTIVE', 'BLOCKED'] &&
+             (!('paidAccessActive' in data) || data.paidAccessActive is bool) &&
+             (!('paidPlanAmountInr' in data) || (data.paidPlanAmountInr is int && data.paidPlanAmountInr >= 0 && data.paidPlanAmountInr <= 100000)) &&
+             (!('ownerPassActive' in data) || data.ownerPassActive is bool) &&
+             (!('userPassActive' in data) || data.userPassActive is bool) &&
+             (!('searchRoomsPassActive' in data) || data.searchRoomsPassActive is bool) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -140,7 +145,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
-             data.type in ['APPROVAL', 'REJECTION', 'ENQUIRY', 'BOOKED', 'NEW_LISTING', 'ANNOUNCEMENT'] &&
+             data.type in ['APPROVAL', 'REJECTION', 'ENQUIRY', 'BOOKED', 'NEW_LISTING', 'ANNOUNCEMENT', 'PAYMENT'] &&
              (!('roomId' in data) || (data.roomId is string && data.roomId.size() <= 128)) &&
              data.readStatus is bool &&
              isValidTimestamp(data.createdAt);
@@ -156,6 +161,43 @@ service cloud.firestore {
              data.maintenanceMode is bool &&
              data.supportPhone is string && data.supportPhone.size() <= 20 &&
              data.supportEmail is string && data.supportEmail.size() <= 120 &&
+             (!('paidModeEnabled' in data) || data.paidModeEnabled is bool) &&
+             (!('paidFeeAmountInr' in data) || (data.paidFeeAmountInr is int && data.paidFeeAmountInr >= 1 && data.paidFeeAmountInr <= 100000)) &&
+             (!('paidScope' in data) || data.paidScope in ['OWNER_LISTING', 'SEARCH_ROOMS', 'USER_ACCESS']) &&
+             (!('ownerPaidEnabled' in data) || data.ownerPaidEnabled is bool) &&
+             (!('ownerPaidAmountInr' in data) || (data.ownerPaidAmountInr is int && data.ownerPaidAmountInr >= 1 && data.ownerPaidAmountInr <= 100000)) &&
+             (!('userPaidEnabled' in data) || data.userPaidEnabled is bool) &&
+             (!('userPaidAmountInr' in data) || (data.userPaidAmountInr is int && data.userPaidAmountInr >= 1 && data.userPaidAmountInr <= 100000)) &&
+             (!('paymentUpiId' in data) || (data.paymentUpiId is string && data.paymentUpiId.size() <= 100)) &&
+             (!('paymentNote' in data) || (data.paymentNote is string && data.paymentNote.size() <= 300)) &&
+             (!('searchLimitEnabled' in data) || data.searchLimitEnabled is bool) &&
+             (!('freeSearchRoomLimit' in data) || (data.freeSearchRoomLimit is int && data.freeSearchRoomLimit >= 1 && data.freeSearchRoomLimit <= 500)) &&
+             (!('searchPaidUnlockEnabled' in data) || data.searchPaidUnlockEnabled is bool) &&
+             (!('searchPaidAmountInr' in data) || (data.searchPaidAmountInr is int && data.searchPaidAmountInr >= 1 && data.searchPaidAmountInr <= 100000)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminSecurity(data) {
+      return data.pinEnabled is bool &&
+             data.pinHash is string && data.pinHash.size() <= 128 &&
+             data.pinSalt is string && data.pinSalt.size() <= 64 &&
+             data.requireGoogleReauthOnAdmin is bool &&
+             data.autoLockOnExit is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPayment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.userPhone is string && data.userPhone.size() <= 20 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.purpose in ['OWNER_LISTING', 'SEARCH_ROOMS', 'USER_ACCESS'] &&
+             data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 100000 &&
+             data.upiReference is string && data.upiReference.size() >= 4 && data.upiReference.size() <= 60 &&
+             data.note is string && data.note.size() <= 300 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.adminNote is string && data.adminNote.size() <= 300 &&
+             isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -169,14 +211,19 @@ service cloud.firestore {
                        isValidId(userId) &&
                        isValidUser(incoming()) &&
                        incoming().keys().hasAll(['userId', 'name', 'phone', 'email', 'role', 'accountStatus', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'name', 'phone', 'email', 'role', 'preferredLanguage', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'phone', 'email', 'role', 'preferredLanguage', 'accountStatus', 'paidAccessActive', 'paidPlanAmountInr', 'ownerPassActive', 'userPassActive', 'searchRoomsPassActive', 'createdAt', 'updatedAt']) &&
                        (
                          isAdmin() ||
                          (
                            request.auth.uid == userId &&
                            incoming().userId == request.auth.uid &&
                            incoming().role in ['USER', 'OWNER'] &&
-                           incoming().accountStatus == 'ACTIVE'
+                           incoming().accountStatus == 'ACTIVE' &&
+                           (!('paidAccessActive' in incoming()) || incoming().paidAccessActive == false) &&
+                           (!('paidPlanAmountInr' in incoming()) || incoming().paidPlanAmountInr == 0) &&
+                           (!('ownerPassActive' in incoming()) || incoming().ownerPassActive == false) &&
+                           (!('userPassActive' in incoming()) || incoming().userPassActive == false) &&
+                           (!('searchRoomsPassActive' in incoming()) || incoming().searchRoomsPassActive == false)
                          )
                        );
 
@@ -427,8 +474,50 @@ service cloud.firestore {
                                isValidId(settingId) &&
                                isValidSettings(incoming()) &&
                                incoming().keys().hasAll(['appName', 'appNotice', 'localities', 'roomCategories', 'promoBanners', 'maintenanceMode', 'supportPhone', 'supportEmail', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['appName', 'appNotice', 'heroBannerImage', 'localities', 'roomCategories', 'promoBanners', 'maintenanceMode', 'supportPhone', 'supportEmail', 'updatedAt']);
+                               incoming().keys().hasOnly([
+                                 'appName', 'appNotice', 'heroBannerImage', 'localities', 'roomCategories',
+                                 'promoBanners', 'maintenanceMode', 'supportPhone', 'supportEmail',
+                                 'paidModeEnabled', 'paidFeeAmountInr', 'paidScope',
+                                 'ownerPaidEnabled', 'ownerPaidAmountInr', 'userPaidEnabled', 'userPaidAmountInr',
+                                 'paymentUpiId', 'paymentNote',
+                                 'searchLimitEnabled', 'freeSearchRoomLimit', 'searchPaidUnlockEnabled', 'searchPaidAmountInr',
+                                 'updatedAt'
+                               ]);
       allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    match /adminSecurity/{docId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() &&
+                               isValidId(docId) &&
+                               isValidAdminSecurity(incoming()) &&
+                               incoming().keys().hasAll(['pinEnabled', 'pinHash', 'pinSalt', 'requireGoogleReauthOnAdmin', 'autoLockOnExit', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'requireGoogleReauthOnAdmin', 'autoLockOnExit', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming()) &&
+                       isActiveUser() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().adminNote == '' &&
+                       incoming().keys().hasAll(['userId', 'userName', 'userPhone', 'userEmail', 'purpose', 'amountInr', 'upiReference', 'note', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'userPhone', 'userEmail', 'purpose', 'amountInr', 'upiReference', 'note', 'status', 'adminNote', 'createdAt', 'updatedAt']);
+
+      allow update: if isAdmin() &&
+                       isValidId(paymentId) &&
+                       isValidPayment(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(paymentId);
     }
   }
 }

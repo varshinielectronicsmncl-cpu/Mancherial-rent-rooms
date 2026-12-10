@@ -2,12 +2,16 @@ package com.example.data
 
 import android.net.Uri
 import com.example.model.AccountStatus
+import com.example.model.AdminSecurityConfig
 import com.example.model.AppLanguage
 import com.example.model.AppNotification
 import com.example.model.AppSettings
 import com.example.model.EnquiryItem
 import com.example.model.EnquiryStatus
 import com.example.model.FavouriteItem
+import com.example.model.PaidScope
+import com.example.model.PaymentRequest
+import com.example.model.PaymentStatus
 import com.example.model.ReportItem
 import com.example.model.ReportStatus
 import com.example.model.RoomApproval
@@ -39,6 +43,9 @@ interface RoomDataSource {
     fun observeOwnerEnquiries(ownerId: String): Flow<List<EnquiryItem>>
     fun observeUserNotifications(userId: String): Flow<List<AppNotification>>
     fun observeAllReportsForAdmin(): Flow<List<ReportItem>>
+    fun observeUserPayments(userId: String): Flow<List<PaymentRequest>>
+    fun observeAllPaymentsForAdmin(): Flow<List<PaymentRequest>>
+    fun observeAdminSecurityConfig(): Flow<AdminSecurityConfig>
     fun observeAppSettings(): Flow<AppSettings>
 
     suspend fun saveUserRegistration(
@@ -108,6 +115,27 @@ interface RoomDataSource {
         deleteReportedRoom: Boolean = false
     ): Result<Unit>
 
+    suspend fun submitPaymentRequest(
+        userProfile: UserProfile,
+        purpose: PaidScope,
+        amountInr: Long,
+        upiReference: String,
+        note: String
+    ): Result<Unit>
+
+    suspend fun adminHandlePayment(
+        payment: PaymentRequest,
+        newStatus: PaymentStatus,
+        adminNote: String
+    ): Result<Unit>
+
+    suspend fun adminSetUserPaidAccess(
+        userId: String,
+        active: Boolean,
+        amountInr: Long
+    ): Result<Unit>
+
     suspend fun adminUpdateSettings(settings: AppSettings): Result<Unit>
+    suspend fun adminUpdateSecurityConfig(config: AdminSecurityConfig): Result<Unit>
     suspend fun adminSendBroadcastNotification(title: String, message: String): Result<Unit>
 }

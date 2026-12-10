@@ -12,6 +12,11 @@
         "role": { "type": "string", "enum": ["USER", "OWNER", "ADMIN"], "description": "Account role." },
         "preferredLanguage": { "type": "string", "enum": ["EN", "TE", "BOTH"], "description": "Bilingual display preference." },
         "accountStatus": { "type": "string", "enum": ["ACTIVE", "BLOCKED"], "description": "Moderation status." },
+        "paidAccessActive": { "type": "boolean", "description": "Whether user has an active Admin-approved master paid pass." },
+        "paidPlanAmountInr": { "type": "integer", "description": "Approved paid plan amount in INR." },
+        "ownerPassActive": { "type": "boolean", "description": "Whether user has an active Owner room-posting pass." },
+        "userPassActive": { "type": "boolean", "description": "Whether user has an active Tenant contact/access pass." },
+        "searchRoomsPassActive": { "type": "boolean", "description": "Whether user has unlocked unlimited Search Rooms." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
@@ -130,7 +135,7 @@
         "userId": { "type": "string" },
         "title": { "type": "string" },
         "message": { "type": "string" },
-        "type": { "type": "string", "enum": ["APPROVAL", "REJECTION", "ENQUIRY", "BOOKED", "NEW_LISTING", "ANNOUNCEMENT"] },
+        "type": { "type": "string", "enum": ["APPROVAL", "REJECTION", "ENQUIRY", "BOOKED", "NEW_LISTING", "ANNOUNCEMENT", "PAYMENT"] },
         "roomId": { "type": "string" },
         "readStatus": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -151,9 +156,56 @@
         "maintenanceMode": { "type": "boolean" },
         "supportPhone": { "type": "string" },
         "supportEmail": { "type": "string" },
+        "paidModeEnabled": { "type": "boolean" },
+        "paidFeeAmountInr": { "type": "integer" },
+        "paidScope": { "type": "string", "enum": ["OWNER_LISTING", "SEARCH_ROOMS", "USER_ACCESS"] },
+        "ownerPaidEnabled": { "type": "boolean" },
+        "ownerPaidAmountInr": { "type": "integer" },
+        "userPaidEnabled": { "type": "boolean" },
+        "userPaidAmountInr": { "type": "integer" },
+        "paymentUpiId": { "type": "string" },
+        "paymentNote": { "type": "string" },
+        "searchLimitEnabled": { "type": "boolean" },
+        "freeSearchRoomLimit": { "type": "integer" },
+        "searchPaidUnlockEnabled": { "type": "boolean" },
+        "searchPaidAmountInr": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["appName", "appNotice", "localities", "roomCategories", "promoBanners", "maintenanceMode", "supportPhone", "supportEmail", "updatedAt"]
+    },
+    "AdminSecurityConfig": {
+      "title": "AdminSecurityConfig",
+      "description": "Admin-only sign-in and console lock configuration (salted PIN hash & re-auth policies).",
+      "type": "object",
+      "properties": {
+        "pinEnabled": { "type": "boolean" },
+        "pinHash": { "type": "string" },
+        "pinSalt": { "type": "string" },
+        "requireGoogleReauthOnAdmin": { "type": "boolean" },
+        "autoLockOnExit": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pinEnabled", "pinHash", "pinSalt", "requireGoogleReauthOnAdmin", "autoLockOnExit", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "User/Owner UPI payment verification request reviewed by Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhone": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "purpose": { "type": "string", "enum": ["OWNER_LISTING", "SEARCH_ROOMS", "USER_ACCESS"] },
+        "amountInr": { "type": "integer" },
+        "upiReference": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "userPhone", "userEmail", "purpose", "amountInr", "upiReference", "note", "status", "adminNote", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -188,6 +240,14 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AppSettings" },
       "description": "Admin-managed app settings, localities, categories, and notices."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "UPI payment verification requests submitted by users/owners for Admin approval."
+    },
+    "/adminSecurity/{docId}": {
+      "schema": { "$ref": "#/entities/AdminSecurityConfig" },
+      "description": "Admin-only PIN lock hash and re-authentication policy."
     }
   }
 }

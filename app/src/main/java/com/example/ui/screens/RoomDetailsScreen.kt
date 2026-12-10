@@ -96,7 +96,9 @@ fun RoomDetailsScreen(
     onRecordView: () -> Unit,
     onToggleFavourite: () -> Unit,
     onOpenContactDialog: () -> Unit,
-    onOpenReportDialog: () -> Unit
+    onOpenReportDialog: () -> Unit,
+    requiresPaidContactPass: Boolean = false,
+    onRequirePaidPass: () -> Unit = {}
 ) {
     val context = LocalContext.current
     LaunchedEffect(room.roomId) {
@@ -128,7 +130,10 @@ fun RoomDetailsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
-                        onClick = { dialPhone(context, room.ownerPhone) },
+                        onClick = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else dialPhone(context, room.ownerPhone)
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("details_call_button")
@@ -138,7 +143,10 @@ fun RoomDetailsScreen(
                         Text("Call", maxLines = 1)
                     }
                     Button(
-                        onClick = { openWhatsApp(context, room.ownerPhone, room.title) },
+                        onClick = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else openWhatsApp(context, room.ownerPhone, room.title)
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("details_whatsapp_button")
@@ -148,7 +156,10 @@ fun RoomDetailsScreen(
                         Text("WhatsApp", maxLines = 1)
                     }
                     OutlinedButton(
-                        onClick = onOpenContactDialog,
+                        onClick = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else onOpenContactDialog()
+                        },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).minimumInteractiveComponentSize().testTag("details_enquiry_button")
                     ) {
@@ -422,7 +433,12 @@ fun RoomDetailsScreen(
                             }
                         }
                     }
-                    OutlinedButton(onClick = onOpenContactDialog) {
+                    OutlinedButton(
+                        onClick = {
+                            if (requiresPaidContactPass) onRequirePaidPass()
+                            else onOpenContactDialog()
+                        }
+                    ) {
                         Text("Contact")
                     }
                 }

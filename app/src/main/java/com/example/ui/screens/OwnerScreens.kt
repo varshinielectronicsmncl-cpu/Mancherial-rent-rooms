@@ -496,6 +496,8 @@ fun AddOrEditRoomScreen(
     isSubmitting: Boolean,
     uploadProgress: Float?,
     isAdminEditor: Boolean,
+    requiresPaidPostPass: Boolean = false,
+    onRequirePaidPass: () -> Unit = {},
     onLanguageSelected: (AppLanguage) -> Unit,
     onBack: () -> Unit,
     onStatusMessage: (String) -> Unit,
@@ -636,6 +638,34 @@ fun AddOrEditRoomScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (editingRoom == null && requiresPaidPostPass) {
+                val ownerFee = settings.effectiveOwnerPaidAmount
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = AmberContainer)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Owner Posting Pass Required • ${formatInr(ownerFee)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AmberPending
+                        )
+                        Text(
+                            text = "Admin enabled Owner Room Post Fee (${formatInr(ownerFee)}). Pay via UPI & submit UTR to unlock posting rooms.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Button(
+                            onClick = onRequirePaidPass,
+                            colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                            modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("owner_pay_post_pass_button")
+                        ) {
+                            Text("Pay ${formatInr(ownerFee)} & Unlock Posting")
+                        }
+                    }
+                }
+            }
+
             // Photos Section
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -989,6 +1019,10 @@ fun AddOrEditRoomScreen(
 
             Button(
                 onClick = {
+                    if (editingRoom == null && requiresPaidPostPass) {
+                        onRequirePaidPass()
+                        return@Button
+                    }
                     val rent = rentText.toLongOrNull() ?: 0L
                     val adv = advanceText.toLongOrNull() ?: 0L
                     val maint = maintenanceText.toLongOrNull() ?: 0L
@@ -1045,7 +1079,11 @@ fun AddOrEditRoomScreen(
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
                 } else {
                     Text(
-                        text = if (editingRoom != null) "Save Changes" else "Submit Listing for Approval",
+                        text = when {
+                            editingRoom != null -> "Save Changes"
+                            requiresPaidPostPass -> "Pay ${formatInr(settings.paidFeeAmountInr)} to Submit Room"
+                            else -> "Submit Listing for Approval"
+                        },
                         fontWeight = FontWeight.Bold
                     )
                 }

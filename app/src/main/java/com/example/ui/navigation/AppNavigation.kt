@@ -65,12 +65,15 @@ import com.example.data.MancherialRepository
 import com.example.data.StorageRepository
 import com.example.i18n.Strings
 import com.example.model.AccountStatus
+import com.example.model.PaidScope
 import com.example.model.RoomApproval
 import com.example.model.RoomListing
 import com.example.model.UiState
 import com.example.model.UserRole
+import com.example.ui.components.AdminSecurityGateDialog
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.OwnerContactDialog
+import com.example.ui.components.PaidAccessPaymentDialog
 import com.example.ui.components.ReportListingDialog
 import com.example.ui.screens.AddOrEditRoomScreen
 import com.example.ui.screens.AdminDashboardScreen
@@ -205,12 +208,21 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
     val notificationsState by viewModel.notificationsState.collectAsStateWithLifecycle()
     val unreadNotifications by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val adminSecurityConfig by viewModel.adminSecurityConfig.collectAsStateWithLifecycle()
     val adminAllRoomsState by viewModel.adminAllRoomsState.collectAsStateWithLifecycle()
     val adminAllUsersState by viewModel.adminAllUsersState.collectAsStateWithLifecycle()
     val adminAllReportsState by viewModel.adminAllReportsState.collectAsStateWithLifecycle()
+    val userPaymentsState by viewModel.userPaymentsState.collectAsStateWithLifecycle()
+    val adminAllPaymentsState by viewModel.adminAllPaymentsState.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
     val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val previewSearchLimitAsFreeUser by viewModel.previewSearchLimitAsFreeUser.collectAsStateWithLifecycle()
+    val previewPaidLocksAsUser by viewModel.previewPaidLocksAsUser.collectAsStateWithLifecycle()
+
+    LaunchedEffect(isAdminUser) {
+        AuthManager.markAdminAccountSession(context, isAdminUser)
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -272,6 +284,80 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
 
             var contactRoom by remember { mutableStateOf<RoomListing?>(null) }
             var reportRoom by remember { mutableStateOf<RoomListing?>(null) }
+            var showPaymentDialog by remember { mutableStateOf(false) }
+            var paymentPurposeOverride by remember { mutableStateOf<PaidScope?>(null) }
+            var adminSessionUnlocked by remember { mutableStateOf(false) }
+            var showAdminSecurityGate by remember { mutableStateOf(false) }
+
+            val isAdminLockRequired = (adminSecurityConfig.pinEnabled && adminSecurityConfig.pinHash.isNotBlank()) ||
+                adminSecurityConfig.requireGoogleReauthOnAdmin
+
+            val requestWorkspaceSwitch: (WorkspaceMode) -> Unit = { target ->
+                when {
+                    target == WorkspaceMode.ADMIN && isAdminUser && isAdminLockRequired && !adminSessionUnlocked -> {
+                        showAdminSecurityGate = true
+                    }
+                    target != WorkspaceMode.ADMIN -> {
+                        if (workspaceMode == WorkspaceMode.ADMIN && adminSecurityConfig.autoLockOnExit) {
+                            adminSessionUnlocked = false
+                        }
+                        viewModel.setWorkspaceMode(target)
+                    }
+                    else -> viewModel.setWorkspaceMode(target)
+                }
+            }
+
+            val adminBypassOwnerUser = isAdminUser && !previewPaidLocksAsUser
+            val hasOwnerPostPass = adminBypassOwnerUser || profile.hasPassFor(PaidScope.OWNER_LISTING)
+            val hasUserContactPass = adminBypassOwnerUser || profile.hasPassFor(PaidScope.USER_ACCESS)
+            val hasSearchRoomsPass = (isAdminUser && !previewSearchLimitAsFreeUser) || profile.hasPassFor(PaidScope.SEARCH_ROOMS)
+
+            val requiresPaidPostPass = appSettings.isOwnerPaidRequired && !hasOwnerPostPass
+            val requiresPaidContactPass = appSettings.isUserPaidRequired && !hasUserContactPass
+            val userPaymentsList = (userPaymentsState as? UiState.Success)?.data ?: emptyList()
+
+            if (showAdminSecurityGate && isAdminUser) {
+                AdminSecurityGateDialog(
+                    adminEmail = firebaseUser.email ?: profile.email,
+                    securityConfig = adminSecurityConfig,
+                    onVerified = {
+                        adminSessionUnlocked = true
+                        showAdminSecurityGate = false
+                        viewModel.setWorkspaceMode(WorkspaceMode.ADMIN)
+                    },
+                    onCancel = {
+                        showAdminSecurityGate = false
+                        if (workspaceMode == WorkspaceMode.ADMIN) {
+                            viewModel.setWorkspaceMode(WorkspaceMode.USER)
+                        }
+                    }
+                )
+            }
+
+            if (showPaymentDialog) {
+                PaidAccessPaymentDialog(
+                    settings = appSettings,
+                    userProfile = profile,
+                    userPayments = userPaymentsList,
+                    isSubmitting = isSubmitting,
+                    purposeOverride = paymentPurposeOverride,
+                    onSubmitPayment = { upiRef, note ->
+                        viewModel.submitPaymentRequest(
+                            userProfile = profile,
+                            upiReference = upiRef,
+                            note = note,
+                            purposeOverride = paymentPurposeOverride
+                        ) {
+                            showPaymentDialog = false
+                            paymentPurposeOverride = null
+                        }
+                    },
+                    onDismiss = {
+                        showPaymentDialog = false
+                        paymentPurposeOverride = null
+                    }
+                )
+            }
 
             if (contactRoom != null) {
                 OwnerContactDialog(
@@ -301,8 +387,12 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                 )
             }
 
-            // Switch root route cleanly when workspace changes
-            LaunchedEffect(workspaceMode) {
+            // Switch root route cleanly when workspace changes (guarded by Admin Lock)
+            LaunchedEffect(workspaceMode, isAdminUser, isAdminLockRequired, adminSessionUnlocked) {
+                if (workspaceMode == WorkspaceMode.ADMIN && isAdminUser && isAdminLockRequired && !adminSessionUnlocked) {
+                    showAdminSecurityGate = true
+                    return@LaunchedEffect
+                }
                 val target = when (workspaceMode) {
                     WorkspaceMode.USER -> Routes.HOME
                     WorkspaceMode.OWNER -> Routes.OWNER_DASHBOARD
@@ -420,7 +510,29 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                         onRoomClick = { room -> navController.navigate(Routes.roomDetails(room.roomId)) },
                                         onToggleFavourite = viewModel::toggleFavourite,
                                         onReportRoom = { room -> reportRoom = room },
-                                        onPostRoomClick = { navController.navigate(Routes.OWNER_ADD_ROOM) }
+                                        onPostRoomClick = { navController.navigate(Routes.OWNER_ADD_ROOM) },
+                                        hasActivePaidPass = hasSearchRoomsPass,
+                                        isAdminUser = isAdminUser,
+                                        adminPreviewLimit = previewSearchLimitAsFreeUser,
+                                        onToggleAdminPreviewLimit = viewModel::setPreviewSearchLimitAsFreeUser,
+                                        requiresPaidContactPass = requiresPaidContactPass,
+                                        onRequirePaidPass = {
+                                            paymentPurposeOverride = PaidScope.USER_ACCESS
+                                            showPaymentDialog = true
+                                        },
+                                        onRequireMoreRoomsPass = {
+                                            paymentPurposeOverride = PaidScope.SEARCH_ROOMS
+                                            showPaymentDialog = true
+                                        },
+                                        onQuickEnableSearchLimit = {
+                                            viewModel.adminSaveSettings(
+                                                appSettings.copy(
+                                                    searchLimitEnabled = true,
+                                                    freeSearchRoomLimit = appSettings.freeSearchRoomLimit.coerceIn(1L, 500L)
+                                                )
+                                            )
+                                            viewModel.setPreviewSearchLimitAsFreeUser(true)
+                                        }
                                     )
                                 }
 
@@ -437,7 +549,29 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                         onResetFilters = viewModel::resetFilters,
                                         onRoomClick = { room -> navController.navigate(Routes.roomDetails(room.roomId)) },
                                         onToggleFavourite = viewModel::toggleFavourite,
-                                        onReportRoom = { room -> reportRoom = room }
+                                        onReportRoom = { room -> reportRoom = room },
+                                        hasActivePaidPass = hasSearchRoomsPass,
+                                        isAdminUser = isAdminUser,
+                                        adminPreviewLimit = previewSearchLimitAsFreeUser,
+                                        onToggleAdminPreviewLimit = viewModel::setPreviewSearchLimitAsFreeUser,
+                                        requiresPaidContactPass = requiresPaidContactPass,
+                                        onRequirePaidPass = {
+                                            paymentPurposeOverride = PaidScope.USER_ACCESS
+                                            showPaymentDialog = true
+                                        },
+                                        onRequireMoreRoomsPass = {
+                                            paymentPurposeOverride = PaidScope.SEARCH_ROOMS
+                                            showPaymentDialog = true
+                                        },
+                                        onQuickEnableSearchLimit = {
+                                            viewModel.adminSaveSettings(
+                                                appSettings.copy(
+                                                    searchLimitEnabled = true,
+                                                    freeSearchRoomLimit = appSettings.freeSearchRoomLimit.coerceIn(1L, 500L)
+                                                )
+                                            )
+                                            viewModel.setPreviewSearchLimitAsFreeUser(true)
+                                        }
                                     )
                                 }
 
@@ -450,7 +584,12 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                         onRoomClick = { room -> navController.navigate(Routes.roomDetails(room.roomId)) },
                                         onToggleFavourite = viewModel::toggleFavourite,
                                         onReportRoom = { room -> reportRoom = room },
-                                        onExploreClick = { navController.navigate(Routes.HOME) }
+                                        onExploreClick = { navController.navigate(Routes.HOME) },
+                                        requiresPaidContactPass = requiresPaidContactPass,
+                                        onRequirePaidPass = {
+                                            paymentPurposeOverride = PaidScope.USER_ACCESS
+                                            showPaymentDialog = true
+                                        }
                                     )
                                 }
 
@@ -470,7 +609,10 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                 composable(Routes.PROFILE) {
                                     ProfileScreen(
                                         userProfile = profile,
+                                        settings = appSettings,
                                         isAdminUser = isAdminUser,
+                                        previewPaidLocks = previewPaidLocksAsUser,
+                                        onTogglePreviewPaidLocks = viewModel::setPreviewPaidLocksAsUser,
                                         language = language,
                                         unreadNotifications = unreadNotifications,
                                         onLanguageSelected = viewModel::setLanguage,
@@ -478,7 +620,11 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                         onOpenMyEnquiries = { navController.navigate(Routes.MY_ENQUIRIES) },
                                         onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
                                         onOpenHelpSupport = { navController.navigate(Routes.HELP_SUPPORT) },
-                                        onSwitchWorkspace = viewModel::setWorkspaceMode,
+                                        onOpenPaidPass = { chosenScope ->
+                                            paymentPurposeOverride = chosenScope
+                                            showPaymentDialog = true
+                                        },
+                                        onSwitchWorkspace = requestWorkspaceSwitch,
                                         onBecomeOwnerClick = {
                                             viewModel.saveUserProfile(
                                                 name = profile.name,
@@ -518,17 +664,27 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                         isSubmitting = isSubmitting,
                                         uploadProgress = uploadProgress,
                                         isAdminEditor = isAdminUser && workspaceMode == WorkspaceMode.ADMIN,
+                                        requiresPaidPostPass = requiresPaidPostPass,
+                                        onRequirePaidPass = {
+                                            paymentPurposeOverride = PaidScope.OWNER_LISTING
+                                            showPaymentDialog = true
+                                        },
                                         onLanguageSelected = viewModel::setLanguage,
                                         onBack = { navController.popBackStack() },
                                         onStatusMessage = viewModel::showMessage,
                                         onSubmit = { existingId, existingImgs, newUris, oName, oPhone, title, rType, loc, addr, tPref, rent, adv, refund, maint, elec, water, size, beds, baths, furn, park, facs, desc, lat, lng, availFrom, availStatus ->
-                                            viewModel.submitRoomWithPhotos(
-                                                existingId, existingImgs, newUris, oName, oPhone, title, rType, loc, addr, tPref,
-                                                rent, adv, refund, maint, elec, water, size, beds, baths, furn, park, facs, desc,
-                                                lat, lng, availFrom, availStatus,
-                                                isAdminEditor = isAdminUser && workspaceMode == WorkspaceMode.ADMIN
-                                            ) {
-                                                navController.popBackStack()
+                                            if (requiresPaidPostPass && existingId == null) {
+                                                paymentPurposeOverride = PaidScope.OWNER_LISTING
+                                                showPaymentDialog = true
+                                            } else {
+                                                viewModel.submitRoomWithPhotos(
+                                                    existingId, existingImgs, newUris, oName, oPhone, title, rType, loc, addr, tPref,
+                                                    rent, adv, refund, maint, elec, water, size, beds, baths, furn, park, facs, desc,
+                                                    lat, lng, availFrom, availStatus,
+                                                    isAdminEditor = isAdminUser && workspaceMode == WorkspaceMode.ADMIN
+                                                ) {
+                                                    navController.popBackStack()
+                                                }
                                             }
                                         }
                                     )
@@ -558,12 +714,28 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
 
                                 // --- ADMIN PANEL (PROTECTED) ---
                                 composable(Routes.ADMIN_DASHBOARD) {
-                                    BackHandler { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
-                                    if (isAdminUser) {
+                                    BackHandler { requestWorkspaceSwitch(WorkspaceMode.USER) }
+                                    if (!isAdminUser) {
+                                        EmptyStateView(
+                                            title = "Access Denied",
+                                            subtitle = "Only authorized administrators can access this console.",
+                                            actionLabel = "Go Home",
+                                            onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
+                                        )
+                                    } else if (isAdminLockRequired && !adminSessionUnlocked) {
+                                        EmptyStateView(
+                                            title = "Admin Console Locked",
+                                            subtitle = "Verify your Admin PIN or Google Sign-In to unlock controls.",
+                                            actionLabel = "Unlock Admin",
+                                            onAction = { showAdminSecurityGate = true }
+                                        )
+                                    } else {
                                         AdminDashboardScreen(
                                             allRoomsUi = adminAllRoomsState,
                                             allUsersUi = adminAllUsersState,
                                             allReportsUi = adminAllReportsState,
+                                            allPaymentsUi = adminAllPaymentsState,
+                                            securityConfig = adminSecurityConfig,
                                             language = language,
                                             onLanguageSelected = viewModel::setLanguage,
                                             onApproveRoom = { room ->
@@ -572,22 +744,35 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                             onRejectRoom = { room ->
                                                 viewModel.adminUpdateRoom(room, approvalStatus = RoomApproval.REJECTED)
                                             },
+                                            onHandlePayment = viewModel::adminHandlePayment,
                                             onViewRoom = { room -> navController.navigate(Routes.roomDetails(room.roomId)) },
                                             onOpenRoomsTab = { navController.navigate(Routes.ADMIN_ROOMS) },
-                                            onExitAdmin = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
-                                        )
-                                    } else {
-                                        EmptyStateView(
-                                            title = "Access Denied",
-                                            subtitle = "Only authorized administrators can access this console.",
-                                            actionLabel = "Go Home",
-                                            onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
+                                            onOpenSettingsTab = { navController.navigate(Routes.ADMIN_SETTINGS) },
+                                            onLockAdmin = {
+                                                adminSessionUnlocked = false
+                                                viewModel.setWorkspaceMode(WorkspaceMode.USER)
+                                            },
+                                            onExitAdmin = { requestWorkspaceSwitch(WorkspaceMode.USER) }
                                         )
                                     }
                                 }
 
                                 composable(Routes.ADMIN_ROOMS) {
-                                    if (isAdminUser) {
+                                    if (!isAdminUser) {
+                                        EmptyStateView(
+                                            title = "Access Denied",
+                                            subtitle = "Only authorized administrators can manage rooms.",
+                                            actionLabel = "Go Home",
+                                            onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
+                                        )
+                                    } else if (isAdminLockRequired && !adminSessionUnlocked) {
+                                        EmptyStateView(
+                                            title = "Admin Console Locked",
+                                            subtitle = "Verify your Admin PIN or Google Sign-In to continue.",
+                                            actionLabel = "Unlock Admin",
+                                            onAction = { showAdminSecurityGate = true }
+                                        )
+                                    } else {
                                         AdminRoomsScreen(
                                             allRoomsUi = adminAllRoomsState,
                                             language = language,
@@ -597,38 +782,53 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                             onDeleteRoom = { id -> viewModel.deleteRoom(id) },
                                             onAdminUpdateRoom = viewModel::adminUpdateRoom
                                         )
-                                    } else {
-                                        EmptyStateView(
-                                            title = "Access Denied",
-                                            subtitle = "Only authorized administrators can manage rooms.",
-                                            actionLabel = "Go Home",
-                                            onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
-                                        )
                                     }
                                 }
 
                                 composable(Routes.ADMIN_USERS) {
-                                    if (isAdminUser) {
-                                        AdminUsersScreen(
-                                            allUsersUi = adminAllUsersState,
-                                            currentAdminUid = firebaseUser.uid,
-                                            language = language,
-                                            onLanguageSelected = viewModel::setLanguage,
-                                            onToggleBlockUser = viewModel::adminToggleUserBlock,
-                                            onDeleteUser = viewModel::adminDeleteUser
-                                        )
-                                    } else {
+                                    if (!isAdminUser) {
                                         EmptyStateView(
                                             title = "Access Denied",
                                             subtitle = "Only authorized administrators can manage users.",
                                             actionLabel = "Go Home",
                                             onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
                                         )
+                                    } else if (isAdminLockRequired && !adminSessionUnlocked) {
+                                        EmptyStateView(
+                                            title = "Admin Console Locked",
+                                            subtitle = "Verify your Admin PIN or Google Sign-In to continue.",
+                                            actionLabel = "Unlock Admin",
+                                            onAction = { showAdminSecurityGate = true }
+                                        )
+                                    } else {
+                                        AdminUsersScreen(
+                                            allUsersUi = adminAllUsersState,
+                                            currentAdminUid = firebaseUser.uid,
+                                            language = language,
+                                            onLanguageSelected = viewModel::setLanguage,
+                                            onToggleBlockUser = viewModel::adminToggleUserBlock,
+                                            onTogglePaidAccess = viewModel::adminToggleUserPaidAccess,
+                                            onDeleteUser = viewModel::adminDeleteUser
+                                        )
                                     }
                                 }
 
                                 composable(Routes.ADMIN_REPORTS) {
-                                    if (isAdminUser) {
+                                    if (!isAdminUser) {
+                                        EmptyStateView(
+                                            title = "Access Denied",
+                                            subtitle = "Only authorized administrators can review reports.",
+                                            actionLabel = "Go Home",
+                                            onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
+                                        )
+                                    } else if (isAdminLockRequired && !adminSessionUnlocked) {
+                                        EmptyStateView(
+                                            title = "Admin Console Locked",
+                                            subtitle = "Verify your Admin PIN or Google Sign-In to continue.",
+                                            actionLabel = "Unlock Admin",
+                                            onAction = { showAdminSecurityGate = true }
+                                        )
+                                    } else {
                                         AdminReportsScreen(
                                             allReportsUi = adminAllReportsState,
                                             language = language,
@@ -636,33 +836,35 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                             onViewRoom = { rId -> navController.navigate(Routes.roomDetails(rId)) },
                                             onHandleReport = viewModel::adminHandleReport
                                         )
-                                    } else {
-                                        EmptyStateView(
-                                            title = "Access Denied",
-                                            subtitle = "Only authorized administrators can review reports.",
-                                            actionLabel = "Go Home",
-                                            onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
-                                        )
                                     }
                                 }
 
                                 composable(Routes.ADMIN_SETTINGS) {
-                                    if (isAdminUser) {
-                                        AdminSettingsScreen(
-                                            settings = appSettings,
-                                            language = language,
-                                            isSubmitting = isSubmitting,
-                                            onLanguageSelected = viewModel::setLanguage,
-                                            onSaveSettings = viewModel::adminSaveSettings,
-                                            onUpdateHeroBanner = viewModel::adminUpdateHeroBanner,
-                                            onSendAnnouncement = viewModel::adminSendAnnouncement
-                                        )
-                                    } else {
+                                    if (!isAdminUser) {
                                         EmptyStateView(
                                             title = "Access Denied",
                                             subtitle = "Only authorized administrators can update settings.",
                                             actionLabel = "Go Home",
                                             onAction = { viewModel.setWorkspaceMode(WorkspaceMode.USER) }
+                                        )
+                                    } else if (isAdminLockRequired && !adminSessionUnlocked) {
+                                        EmptyStateView(
+                                            title = "Admin Console Locked",
+                                            subtitle = "Verify your Admin PIN or Google Sign-In to continue.",
+                                            actionLabel = "Unlock Admin",
+                                            onAction = { showAdminSecurityGate = true }
+                                        )
+                                    } else {
+                                        AdminSettingsScreen(
+                                            settings = appSettings,
+                                            securityConfig = adminSecurityConfig,
+                                            language = language,
+                                            isSubmitting = isSubmitting,
+                                            onLanguageSelected = viewModel::setLanguage,
+                                            onSaveSettings = viewModel::adminSaveSettings,
+                                            onSaveSecurityConfig = viewModel::adminSaveSecurityConfig,
+                                            onUpdateHeroBanner = viewModel::adminUpdateHeroBanner,
+                                            onSendAnnouncement = viewModel::adminSendAnnouncement
                                         )
                                     }
                                 }
@@ -696,7 +898,12 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                             onRecordView = { viewModel.recordRoomView(room.roomId) },
                                             onToggleFavourite = { viewModel.toggleFavourite(room.roomId) },
                                             onOpenContactDialog = { contactRoom = room },
-                                            onOpenReportDialog = { reportRoom = room }
+                                            onOpenReportDialog = { reportRoom = room },
+                                            requiresPaidContactPass = requiresPaidContactPass,
+                                            onRequirePaidPass = {
+                                                paymentPurposeOverride = PaidScope.USER_ACCESS
+                                                showPaymentDialog = true
+                                            }
                                         )
                                     }
                                 }

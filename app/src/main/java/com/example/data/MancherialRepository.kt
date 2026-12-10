@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import com.example.R
 import com.example.model.AccountStatus
+import com.example.model.AdminSecurityConfig
 import com.example.model.AppLanguage
 import com.example.model.AppNotification
 import com.example.model.AppSettings
@@ -10,6 +11,9 @@ import com.example.model.EnquiryItem
 import com.example.model.EnquiryStatus
 import com.example.model.FavouriteItem
 import com.example.model.NotificationType
+import com.example.model.PaidScope
+import com.example.model.PaymentRequest
+import com.example.model.PaymentStatus
 import com.example.model.ReportItem
 import com.example.model.ReportStatus
 import com.example.model.RoomApproval
@@ -206,6 +210,52 @@ class MancherialRepository(
             .catch { error ->
                 val unwrapped = error.unwrapFirestoreException()
                 handleFirestoreError(unwrapped, OperationType.LIST, "reports")
+                throw error
+            }
+
+    override fun observeUserPayments(userId: String): Flow<List<PaymentRequest>> =
+        db.collection("payments")
+            .whereEqualTo("userId", userId)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(PaymentRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val unwrapped = error.unwrapFirestoreException()
+                if (auth.currentUser?.uid == userId) {
+                    handleFirestoreError(unwrapped, OperationType.LIST, "payments")
+                }
+                throw error
+            }
+
+    override fun observeAllPaymentsForAdmin(): Flow<List<PaymentRequest>> =
+        db.collection("payments")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(PaymentRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { error ->
+                val unwrapped = error.unwrapFirestoreException()
+                handleFirestoreError(unwrapped, OperationType.LIST, "payments")
+                throw error
+            }
+
+    override fun observeAdminSecurityConfig(): Flow<AdminSecurityConfig> =
+        db.collection("adminSecurity").document("config")
+            .snapshots()
+            .map { snap ->
+                if (snap.exists()) {
+                    snap.toObject(AdminSecurityConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?: AdminSecurityConfig()
+                } else {
+                    AdminSecurityConfig()
+                }
+            }
+            .catch { error ->
+                val unwrapped = error.unwrapFirestoreException()
+                handleFirestoreError(unwrapped, OperationType.GET, "adminSecurity/config")
                 throw error
             }
 
@@ -758,6 +808,133 @@ class MancherialRepository(
         }
     }
 
+    override suspend fun submitPaymentRequest(
+        userProfile: UserProfile,
+        purpose: PaidScope,
+        amountInr: Long,
+        upiReference: String,
+        note: String
+    ): Result<Unit> {
+        val paymentId = "pay_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val docPath = "payments/$paymentId"
+        return try {
+            val uid = requireUserId()
+            val cleanRef = upiReference.trim()
+            require(cleanRef.length in 4..60) { "Enter valid UPI Transaction ID / UTR (min 4 chars)" }
+            val safeAmount = amountInr.coerceIn(1L, 100000L)
+            val payload = mapOf(
+                "userId" to uid,
+                "userName" to userProfile.name.trim().ifEmpty { "User" }.take(80),
+                "userPhone" to userProfile.phone.trim().take(20),
+                "userEmail" to userProfile.email.trim().take(120),
+                "purpose" to purpose.name,
+                "amountInr" to safeAmount,
+                "upiReference" to cleanRef,
+                "note" to note.trim().take(300),
+                "status" to PaymentStatus.PENDING.name,
+                "adminNote" to "",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("payments").document(paymentId).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun adminHandlePayment(
+        payment: PaymentRequest,
+        newStatus: PaymentStatus,
+        adminNote: String
+    ): Result<Unit> {
+        val docPath = "payments/${payment.paymentId}"
+        return try {
+            requireUserId()
+            val cleanNote = adminNote.trim().take(300)
+            db.collection("payments").document(payment.paymentId).update(
+                mapOf(
+                    "status" to newStatus.name,
+                    "adminNote" to cleanNote,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            if (newStatus == PaymentStatus.APPROVED) {
+                val passField = when (payment.purposeEnum) {
+                    PaidScope.OWNER_LISTING -> "ownerPassActive"
+                    PaidScope.USER_ACCESS -> "userPassActive"
+                    PaidScope.SEARCH_ROOMS -> "searchRoomsPassActive"
+                }
+                db.collection("users").document(payment.userId).update(
+                    mapOf(
+                        passField to true,
+                        "paidPlanAmountInr" to payment.amountInr.coerceIn(0L, 100000L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            val notifId = "notif_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            val title = if (newStatus == PaymentStatus.APPROVED) {
+                "Paid Pass Activated (₹${payment.amountInr})"
+            } else {
+                "Payment Verification Update"
+            }
+            val msg = if (newStatus == PaymentStatus.APPROVED) {
+                "Your payment (${payment.upiReference}) was verified by Admin. Paid access is now active!"
+            } else {
+                "Your payment (${payment.upiReference}) could not be verified. ${cleanNote.ifBlank { "Please contact Admin Support." }}"
+            }
+            db.collection("notifications").document(notifId).set(
+                mapOf(
+                    "userId" to payment.userId,
+                    "title" to title,
+                    "message" to msg.take(600),
+                    "type" to NotificationType.PAYMENT.name,
+                    "readStatus" to false,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun adminSetUserPaidAccess(
+        userId: String,
+        active: Boolean,
+        amountInr: Long
+    ): Result<Unit> {
+        val docPath = "users/$userId"
+        return try {
+            requireUserId()
+            db.collection("users").document(userId).update(
+                mapOf(
+                    "paidAccessActive" to active,
+                    "ownerPassActive" to active,
+                    "userPassActive" to active,
+                    "searchRoomsPassActive" to active,
+                    "paidPlanAmountInr" to if (active) amountInr.coerceIn(0L, 100000L) else 0L,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun adminUpdateSettings(settings: AppSettings): Result<Unit> {
         val docPath = "settings/app_config"
         return try {
@@ -772,9 +949,44 @@ class MancherialRepository(
                 "maintenanceMode" to settings.maintenanceMode,
                 "supportPhone" to settings.supportPhone.trim().take(20),
                 "supportEmail" to settings.supportEmail.trim().take(120),
+                "paidModeEnabled" to settings.paidModeEnabled,
+                "paidFeeAmountInr" to settings.paidFeeAmountInr.coerceIn(1L, 100000L),
+                "paidScope" to settings.paidScopeEnum.name,
+                "ownerPaidEnabled" to settings.ownerPaidEnabled,
+                "ownerPaidAmountInr" to settings.ownerPaidAmountInr.coerceIn(1L, 100000L),
+                "userPaidEnabled" to settings.userPaidEnabled,
+                "userPaidAmountInr" to settings.userPaidAmountInr.coerceIn(1L, 100000L),
+                "paymentUpiId" to settings.paymentUpiId.trim().take(100),
+                "paymentNote" to settings.paymentNote.trim().take(300),
+                "searchLimitEnabled" to settings.searchLimitEnabled,
+                "freeSearchRoomLimit" to settings.freeSearchRoomLimit.coerceIn(1L, 500L),
+                "searchPaidUnlockEnabled" to settings.searchPaidUnlockEnabled,
+                "searchPaidAmountInr" to settings.searchPaidAmountInr.coerceIn(1L, 100000L),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("settings").document("app_config").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun adminUpdateSecurityConfig(config: AdminSecurityConfig): Result<Unit> {
+        val docPath = "adminSecurity/config"
+        return try {
+            requireUserId()
+            val payload = mapOf(
+                "pinEnabled" to config.pinEnabled,
+                "pinHash" to config.pinHash.take(128),
+                "pinSalt" to config.pinSalt.take(64),
+                "requireGoogleReauthOnAdmin" to config.requireGoogleReauthOnAdmin,
+                "autoLockOnExit" to config.autoLockOnExit,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("adminSecurity").document("config").set(payload).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

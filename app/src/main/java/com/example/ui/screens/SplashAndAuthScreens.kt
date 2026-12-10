@@ -28,9 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.HomeWork
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,11 +44,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,14 +73,11 @@ import com.example.model.AppLanguage
 import com.example.model.UserRole
 import com.example.ui.components.GoogleSignInButton
 import com.example.ui.components.LanguageTogglePill
-import com.example.ui.theme.EmeraldAvailable
-import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.HeaderGradientBrush
 import com.example.ui.theme.LavenderBackground
 import com.example.ui.theme.LavenderSurfaceVariant
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.VioletPrimary
-import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.delay
 
 @Composable
@@ -175,13 +168,6 @@ fun AuthScreen(
     var language by remember { mutableStateOf(AppLanguage.BOTH) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    var phoneDigits by remember { mutableStateOf("") }
-    var otpCode by remember { mutableStateOf("") }
-    var verificationId by remember { mutableStateOf<String?>(null) }
-    var resendToken by remember { mutableStateOf<PhoneAuthProvider.ForceResendingToken?>(null) }
-    var isOtpBusy by remember { mutableStateOf(false) }
-    var resendCooldown by remember { mutableIntStateOf(0) }
-
     LaunchedEffect(Unit) {
         AuthManager.attemptAutoSignIn(
             context = context,
@@ -190,13 +176,6 @@ fun AuthScreen(
             onUnauthenticated = {},
             scope = scope
         )
-    }
-
-    LaunchedEffect(resendCooldown) {
-        if (resendCooldown > 0) {
-            delay(1000)
-            resendCooldown -= 1
-        }
     }
 
     Column(
@@ -284,212 +263,16 @@ fun AuthScreen(
                         text = "Call, WhatsApp, Save Favourites & Map Navigation"
                     )
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                    // Indian Mobile Number (+91) OTP Login
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.PhoneAndroid,
-                            contentDescription = null,
-                            tint = VioletPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = Strings.phoneOtpTitle.get(language),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    if (verificationId == null) {
-                        OutlinedTextField(
-                            value = phoneDigits,
-                            onValueChange = { input ->
-                                phoneDigits = input.filter { it.isDigit() }.take(10)
-                            },
-                            label = { Text("10-Digit Mobile Number / మొబైల్ నంబర్") },
-                            placeholder = { Text("9876543210") },
-                            prefix = {
-                                Surface(
-                                    color = LavenderSurfaceVariant,
-                                    shape = RoundedCornerShape(6.dp),
-                                    modifier = Modifier.padding(end = 6.dp)
-                                ) {
-                                    Text(
-                                        text = "+91",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = VioletPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            singleLine = true,
-                            enabled = !isOtpBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("phone_number_input")
-                        )
-
-                        Button(
-                            onClick = {
-                                errorMessage = null
-                                isOtpBusy = true
-                                AuthManager.sendIndianPhoneOtp(
-                                    context = context,
-                                    rawPhoneInput = phoneDigits,
-                                    onAutoVerified = {
-                                        isOtpBusy = false
-                                        onAuthSuccess()
-                                    },
-                                    onCodeSent = { verId, token ->
-                                        isOtpBusy = false
-                                        verificationId = verId
-                                        resendToken = token
-                                        resendCooldown = 60
-                                    },
-                                    onError = { msg ->
-                                        isOtpBusy = false
-                                        errorMessage = msg
-                                    },
-                                    scope = scope
-                                )
-                            },
-                            enabled = !isOtpBusy && phoneDigits.length == 10,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("send_otp_button")
-                        ) {
-                            if (isOtpBusy) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            } else {
-                                Text(Strings.sendOtp.get(language), fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    } else {
-                        Surface(
-                            color = EmeraldContainer,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "OTP sent to +91 $phoneDigits",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EmeraldAvailable,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = otpCode,
-                            onValueChange = { otpCode = it.filter { ch -> ch.isDigit() }.take(6) },
-                            label = { Text("Enter 6-Digit OTP / 6 అంకెల ఓటీపీ") },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            enabled = !isOtpBusy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("otp_code_input")
-                        )
-
-                        Button(
-                            onClick = {
-                                val verId = verificationId ?: return@Button
-                                errorMessage = null
-                                isOtpBusy = true
-                                AuthManager.verifyPhoneOtp(
-                                    verificationId = verId,
-                                    otpCode = otpCode,
-                                    onAuthSuccess = {
-                                        isOtpBusy = false
-                                        onAuthSuccess()
-                                    },
-                                    onError = { msg ->
-                                        isOtpBusy = false
-                                        errorMessage = msg
-                                    },
-                                    scope = scope
-                                )
-                            },
-                            enabled = !isOtpBusy && otpCode.length == 6,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TealAccent),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("verify_otp_button")
-                        ) {
-                            if (isOtpBusy) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            } else {
-                                Text(Strings.verifyOtp.get(language), fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    verificationId = null
-                                    otpCode = ""
-                                    errorMessage = null
-                                },
-                                enabled = !isOtpBusy
-                            ) {
-                                Text("Change Number")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    errorMessage = null
-                                    isOtpBusy = true
-                                    AuthManager.sendIndianPhoneOtp(
-                                        context = context,
-                                        rawPhoneInput = phoneDigits,
-                                        resendToken = resendToken,
-                                        onAutoVerified = {
-                                            isOtpBusy = false
-                                            onAuthSuccess()
-                                        },
-                                        onCodeSent = { verId, token ->
-                                            isOtpBusy = false
-                                            verificationId = verId
-                                            resendToken = token
-                                            resendCooldown = 60
-                                        },
-                                        onError = { msg ->
-                                            isOtpBusy = false
-                                            errorMessage = msg
-                                        },
-                                        scope = scope
-                                    )
-                                },
-                                enabled = !isOtpBusy && resendCooldown == 0
-                            ) {
-                                Text(
-                                    if (resendCooldown > 0) "Resend (${resendCooldown}s)"
-                                    else "Resend OTP"
-                                )
-                            }
-                        }
-                    }
+                    GoogleSignInButton(
+                        text = Strings.signInGoogle.get(language),
+                        onAuthSuccess = {
+                            errorMessage = null
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg -> errorMessage = msg }
+                    )
 
                     if (!errorMessage.isNullOrBlank()) {
                         Surface(
@@ -505,29 +288,12 @@ fun AuthScreen(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                        Text(
-                            text = "  OR • లేదా  ",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider(modifier = Modifier.weight(1f))
-                    }
-
-                    GoogleSignInButton(
-                        text = Strings.signInGoogle.get(language),
-                        onAuthSuccess = {
-                            errorMessage = null
-                            onAuthSuccess()
-                        },
-                        onAuthError = { msg -> errorMessage = msg }
-                    )
                     Text(
-                        text = "Tip: Google Sign-In works for Tenants, Owners & authorized Admin.",
+                        text = when (language) {
+                            AppLanguage.TE -> "మీ Google ఖాతాతో సులభంగా లాగిన్ అవ్వండి. లాగిన్ తర్వాత మీ మొబైల్ నంబర్ జతచేయవచ్చు."
+                            AppLanguage.EN -> "Fast & free login with your Google account. Add your contact phone number right after login."
+                            AppLanguage.BOTH -> "Fast login with your Google account • లాగిన్ తర్వాత ఫోన్ నంబర్ ఇవ్వొచ్చు."
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
