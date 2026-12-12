@@ -532,6 +532,27 @@ private fun AuthenticatedShell(firebaseUser: FirebaseUser) {
                                                 )
                                             )
                                             viewModel.setPreviewSearchLimitAsFreeUser(true)
+                                        },
+                                        onOpenSearchClick = {
+                                            navController.navigate(Routes.SEARCH) {
+                                                popUpTo(tabs.first().route) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        onOpenFavouritesClick = {
+                                            navController.navigate(Routes.FAVOURITES) {
+                                                popUpTo(tabs.first().route) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        onOpenProfileClick = {
+                                            navController.navigate(Routes.PROFILE) {
+                                                popUpTo(tabs.first().route) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
                                         }
                                     )
                                 }

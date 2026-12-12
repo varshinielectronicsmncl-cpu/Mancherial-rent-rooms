@@ -386,6 +386,7 @@ fun RoomDetailsScreen(
             RoomLocationMapCard(
                 title = room.title,
                 locality = room.locality,
+                address = room.address,
                 latitude = room.latitude,
                 longitude = room.longitude
             )

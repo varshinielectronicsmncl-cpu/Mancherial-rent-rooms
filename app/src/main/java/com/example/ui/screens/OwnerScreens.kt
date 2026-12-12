@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,7 +113,10 @@ import com.example.ui.theme.WhatsAppGreen
 import com.example.util.dialPhone
 import com.example.util.formatInr
 import com.example.util.formatPostedDate
+import com.example.util.forwardGeocodeAddress
 import com.example.util.openWhatsApp
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun OwnerDashboardScreen(
@@ -574,9 +578,13 @@ fun AddOrEditRoomScreen(
         mutableStateOf(editingRoom?.ownerPhone ?: userProfile?.phone ?: "")
     }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val initialCoords = coordsForLocality(locality)
     var lat by remember(editingRoom) { mutableStateOf(editingRoom?.latitude ?: initialCoords.first) }
     var lng by remember(editingRoom) { mutableStateOf(editingRoom?.longitude ?: initialCoords.second) }
+    var pinManuallyAdjusted by remember(editingRoom) { mutableStateOf(editingRoom != null) }
+    var isGeocodingOnSubmit by remember { mutableStateOf(false) }
 
     val selectedFacilities = remember(editingRoom) {
         mutableStateListOf<String>().apply {
@@ -783,8 +791,8 @@ fun AddOrEditRoomScreen(
                             options = localities,
                             onSelected = { newLoc ->
                                 locality = newLoc
-                                if (newLoc != customAreaOption && editingRoom == null) {
-                                    val c = coordsForLocality(newLoc)
+                                if (!pinManuallyAdjusted) {
+                                    val c = coordsForLocality(if (newLoc == customAreaOption) customLocality else newLoc)
                                     lat = c.first
                                     lng = c.second
                                 }
@@ -796,7 +804,14 @@ fun AddOrEditRoomScreen(
                     if (locality == customAreaOption) {
                         OutlinedTextField(
                             value = customLocality,
-                            onValueChange = { customLocality = it },
+                            onValueChange = { updated ->
+                                customLocality = updated
+                                if (!pinManuallyAdjusted && updated.trim().length >= 3) {
+                                    val c = coordsForLocality(updated)
+                                    lat = c.first
+                                    lng = c.second
+                                }
+                            },
                             label = { Text("Enter Area Name * (e.g. Mancherial, ACC)") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth().testTag("custom_locality_input")
@@ -994,12 +1009,19 @@ fun AddOrEditRoomScreen(
             }
 
             // Location Picker Map
+            val activeLocalityName = if (locality == customAreaOption) customLocality.trim().ifBlank { "Mancherial" } else locality
             LocationPickerCard(
                 latitude = lat,
                 longitude = lng,
+                locality = activeLocalityName,
+                addressText = address,
                 onCoordinatesChanged = { newLat, newLng ->
                     lat = newLat
                     lng = newLng
+                    pinManuallyAdjusted = true
+                },
+                onAddressResolved = { detected ->
+                    address = detected
                 },
                 onStatusMessage = onStatusMessage
             )
@@ -1038,44 +1060,61 @@ fun AddOrEditRoomScreen(
                         ownerPhone.filter(Char::isDigit).length < 10 -> formError = "Valid 10-digit owner phone is required."
                         else -> {
                             formError = null
-                            onSubmit(
-                                editingRoom?.roomId,
-                                existingImages.toList(),
-                                newPhotoUris.toList(),
-                                ownerName,
-                                ownerPhone,
-                                title,
-                                roomType,
-                                resolvedLocality,
-                                address,
-                                tenantPref,
-                                rent,
-                                adv,
-                                depositRefundable,
-                                maint,
-                                electricity,
-                                water,
-                                roomSize,
-                                beds,
-                                baths,
-                                furnishing,
-                                parking,
-                                selectedFacilities.toList(),
-                                description,
-                                lat,
-                                lng,
-                                availableFrom,
-                                if (isAvailable) RoomAvailability.AVAILABLE else RoomAvailability.BOOKED
-                            )
+                            scope.launch {
+                                var submitLat = lat
+                                var submitLng = lng
+                                if (!pinManuallyAdjusted) {
+                                    isGeocodingOnSubmit = true
+                                    val geocoded = withTimeoutOrNull(1800L) {
+                                        forwardGeocodeAddress(context, address, resolvedLocality)
+                                    }
+                                    if (geocoded != null) {
+                                        submitLat = geocoded.first
+                                        submitLng = geocoded.second
+                                        lat = submitLat
+                                        lng = submitLng
+                                    }
+                                    isGeocodingOnSubmit = false
+                                }
+                                onSubmit(
+                                    editingRoom?.roomId,
+                                    existingImages.toList(),
+                                    newPhotoUris.toList(),
+                                    ownerName,
+                                    ownerPhone,
+                                    title,
+                                    roomType,
+                                    resolvedLocality,
+                                    address,
+                                    tenantPref,
+                                    rent,
+                                    adv,
+                                    depositRefundable,
+                                    maint,
+                                    electricity,
+                                    water,
+                                    roomSize,
+                                    beds,
+                                    baths,
+                                    furnishing,
+                                    parking,
+                                    selectedFacilities.toList(),
+                                    description,
+                                    submitLat,
+                                    submitLng,
+                                    availableFrom,
+                                    if (isAvailable) RoomAvailability.AVAILABLE else RoomAvailability.BOOKED
+                                )
+                            }
                         }
                     }
                 },
-                enabled = !isSubmitting,
+                enabled = !isSubmitting && !isGeocodingOnSubmit,
                 colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().height(54.dp).testTag("submit_room_button")
             ) {
-                if (isSubmitting) {
+                if (isSubmitting || isGeocodingOnSubmit) {
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp))
                 } else {
                     Text(

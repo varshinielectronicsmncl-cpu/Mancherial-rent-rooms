@@ -28,13 +28,17 @@ import com.example.model.UserProfile
 import com.example.model.UserRole
 import com.example.model.applySearchRoomLimit
 import com.example.model.coordsForLocality
+import com.example.model.isDefaultLocalityCoords
 import com.example.i18n.Strings
 import com.example.util.buildDialUriString
+import com.example.util.buildGeocodeSearchQueries
+import com.example.util.buildGoogleMapsWebUrl
 import com.example.util.buildUpiPaymentUriString
 import com.example.util.buildWhatsAppDirectUrlString
 import com.example.util.buildWhatsAppUrlString
 import com.example.util.decodeRoomImageModel
 import com.example.util.formatInr
+import com.example.util.formatReadableAddressParts
 import java.util.Base64
 import com.example.viewmodel.MainViewModel
 import com.example.viewmodel.WorkspaceMode
@@ -841,6 +845,53 @@ class MancherialAppVerificationTest {
         assertTrue(savedCfg.autoLockOnExit)
         assertTrue(AuthManager.verifyAdminPin("2580", savedCfg))
         assertFalse(AuthManager.verifyAdminPin("1234", savedCfg))
+    }
+
+    @Test
+    fun mapAddressHelpers_formatQueriesAndUrlsAccurately() {
+        // Locality lookup & default-pin detection
+        val ramnagar = coordsForLocality("Ramnagar")
+        assertTrue(ramnagar.first != 18.8714 || ramnagar.second != 79.4443)
+        assertTrue(isDefaultLocalityCoords("Ramnagar", ramnagar.first, ramnagar.second))
+        assertTrue(isDefaultLocalityCoords("Ramnagar", 18.8714, 79.4443))
+        assertFalse(isDefaultLocalityCoords("Ramnagar", 18.8790, 79.4350))
+
+        // Geocode search query builder keeps locality & district without duplication
+        val queries = buildGeocodeSearchQueries("H.No 4-2-10, Near Water Tank", "Ramnagar")
+        assertTrue(queries.isNotEmpty())
+        assertEquals("H.No 4-2-10, Near Water Tank, Ramnagar, Mancherial, Telangana, India", queries.first())
+        assertTrue(queries.any { it.contains("Near Water Tank, Ramnagar, Mancherial, Telangana, India") })
+        assertEquals("Ramnagar, Mancherial, Telangana, India", queries.last())
+
+        // Address formatting strips Plus Codes & "India" and appends PIN code cleanly
+        val formatted = formatReadableAddressParts(
+            featureName = "VCHV+QP",
+            thoroughfare = "R.P. Road",
+            subLocality = "Ramnagar",
+            locality = "Mancherial",
+            subAdminArea = "Mancherial",
+            adminArea = "Telangana",
+            postalCode = "504208",
+            addressLine0 = null
+        )
+        assertEquals("R.P. Road, Ramnagar, Mancherial, Telangana - 504208", formatted)
+
+        // Google Maps URL uses written address when pin is unpinned default, exact coords when pinned
+        val addressUrl = buildGoogleMapsWebUrl(
+            lat = 18.8714,
+            lng = 79.4443,
+            addressQuery = "Ramnagar, Mancherial, Telangana, India",
+            useAddressSearchFirst = true
+        )
+        assertTrue(addressUrl.contains("query=Ramnagar%2C%20Mancherial"))
+
+        val pinnedUrl = buildGoogleMapsWebUrl(
+            lat = 18.8791,
+            lng = 79.4362,
+            addressQuery = "Ramnagar, Mancherial",
+            useAddressSearchFirst = false
+        )
+        assertEquals("https://www.google.com/maps/search/?api=1&query=18.8791,79.4362", pinnedUrl)
     }
 
     private class FakePhotoStorage : PhotoStorageDataSource {

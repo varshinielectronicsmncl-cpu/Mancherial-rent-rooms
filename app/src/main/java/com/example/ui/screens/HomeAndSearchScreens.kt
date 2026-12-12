@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,12 +20,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Badge
@@ -44,6 +52,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,14 +60,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.util.decodeRoomImageModel
@@ -118,7 +131,10 @@ fun HomeScreen(
     requiresPaidContactPass: Boolean = false,
     onRequirePaidPass: () -> Unit = {},
     onRequireMoreRoomsPass: () -> Unit = {},
-    onQuickEnableSearchLimit: () -> Unit = {}
+    onQuickEnableSearchLimit: () -> Unit = {},
+    onOpenSearchClick: () -> Unit = {},
+    onOpenFavouritesClick: () -> Unit = {},
+    onOpenProfileClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showMoreFilters by remember { mutableStateOf(false) }
@@ -158,7 +174,8 @@ fun HomeScreen(
             language = language,
             onLanguageSelected = onLanguageSelected,
             unreadNotifications = unreadNotifications,
-            onNotificationsClick = onNotificationsClick
+            onNotificationsClick = onNotificationsClick,
+            showLogoBadge = true
         ) {
             if (settings.appNotice.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
@@ -195,71 +212,55 @@ fun HomeScreen(
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hero Banner Card
+            // Hero Landmark Carousel Card
             item {
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth().height(110.dp)) {
-                        if (settings.heroBannerImage.isNotBlank()) {
-                            val bannerModel = remember(settings.heroBannerImage) {
-                                decodeRoomImageModel(settings.heroBannerImage)
-                            }
-                            AsyncImage(
-                                model = bannerModel,
-                                contentDescription = "Mancherial Town Banner",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                error = painterResource(id = R.drawable.img_hero_mancherial),
-                                placeholder = painterResource(id = R.drawable.img_hero_mancherial)
-                            )
-                        } else {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_hero_mancherial),
-                                contentDescription = "Mancherial Town Banner",
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.38f))
-                                .padding(14.dp)
-                        ) {
-                            Column(modifier = Modifier.align(Alignment.CenterStart)) {
-                                Text(
-                                    text = if (language == AppLanguage.TE) "బ్రోకరేజ్ లేని గదులు" else "Zero Brokerage • Direct Owners",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Mancherial • Naspur • R.P. Road • CCC • Hajipur",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f)
-                                )
-                            }
-                            Surface(
-                                color = TealAccent,
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { onPostRoomClick() }
-                                    .testTag("hero_post_room_button")
-                            ) {
-                                Text(
-                                    text = "+ Post Room",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
+                HomeLandmarkHeroCarousel(
+                    customHeroBanner = settings.heroBannerImage,
+                    language = language,
+                    onPostRoomClick = onPostRoomClick
+                )
+            }
+
+            // Stylish 2x2 Quick Action Grid
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HomeQuickActionTile(
+                            icon = Icons.Default.Home,
+                            title = if (language == AppLanguage.TE) "గదులు వెతకండి" else "Search Rooms",
+                            accentColor = VioletPrimary,
+                            onClick = onOpenSearchClick,
+                            modifier = Modifier.weight(1f).testTag("home_quick_search")
+                        )
+                        HomeQuickActionTile(
+                            icon = Icons.Default.Add,
+                            title = if (language == AppLanguage.TE) "గది పోస్ట్ చేయండి" else "Add Room (Owner)",
+                            accentColor = TealAccent,
+                            onClick = onPostRoomClick,
+                            modifier = Modifier.weight(1f).testTag("home_quick_add_room")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HomeQuickActionTile(
+                            icon = Icons.Default.Favorite,
+                            title = if (language == AppLanguage.TE) "ఇష్టమైనవి" else "Saved Rooms",
+                            accentColor = com.example.ui.theme.PinkDeep,
+                            onClick = onOpenFavouritesClick,
+                            modifier = Modifier.weight(1f).testTag("home_quick_favourites")
+                        )
+                        HomeQuickActionTile(
+                            icon = Icons.Default.Person,
+                            title = if (language == AppLanguage.TE) "నా ప్రొఫైల్" else "My Profile",
+                            accentColor = VioletPrimary,
+                            onClick = onOpenProfileClick,
+                            modifier = Modifier.weight(1f).testTag("home_quick_profile")
+                        )
                     }
                 }
             }
@@ -978,3 +979,231 @@ fun SearchRoomsScreen(
         }
     }
 }
+
+private data class HomeBannerSlide(
+    val drawableRes: Int? = null,
+    val imageUrl: String? = null,
+    val headline: String,
+    val subline: String
+)
+
+@Composable
+private fun HomeLandmarkHeroCarousel(
+    customHeroBanner: String,
+    language: AppLanguage,
+    onPostRoomClick: () -> Unit
+) {
+    val slides = remember(customHeroBanner, language) {
+        buildList {
+            if (customHeroBanner.isNotBlank()) {
+                add(
+                    HomeBannerSlide(
+                        imageUrl = customHeroBanner,
+                        headline = if (language == AppLanguage.TE) "మంచిర్యాలలో మీకు తగిన గది" else "Find Your Perfect Home in Mancherial",
+                        subline = "Direct Owners • Zero Brokerage"
+                    )
+                )
+            }
+            add(
+                HomeBannerSlide(
+                    drawableRes = R.drawable.img_mancherial_chowrasta,
+                    headline = if (language == AppLanguage.TE) "మంచిర్యాల టౌన్ • బ్రోకరేజ్ లేదు" else "Find Your Perfect Home in Mancherial",
+                    subline = "IB Chowrasta • R.P. Road • Market Area"
+                )
+            )
+            add(
+                HomeBannerSlide(
+                    drawableRes = R.drawable.img_mancherial_hanuman,
+                    headline = if (language == AppLanguage.TE) "గదులు & ఫ్లాట్లు సులభంగా" else "Zero Brokerage • Direct Owners",
+                    subline = "Naspur • ACC • CCC • Ramnagar"
+                )
+            )
+            add(
+                HomeBannerSlide(
+                    drawableRes = R.drawable.img_hero_mancherial,
+                    headline = if (language == AppLanguage.TE) "వెరిఫైడ్ యజమానుల గదులు" else "Safe & Verified Local Listings",
+                    subline = "Hajipur • Kyathanpally • IB Colony"
+                )
+            )
+        }
+    }
+    val pagerState = rememberPagerState(pageCount = { slides.size })
+
+    LaunchedEffect(slides.size) {
+        if (slides.size > 1) {
+            while (true) {
+                delay(4000)
+                val next = (pagerState.currentPage + 1) % slides.size
+                pagerState.animateScrollToPage(next)
+            }
+        }
+    }
+
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(152.dp)
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                val slide = slides[page]
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (!slide.imageUrl.isNullOrBlank()) {
+                        val bannerModel = remember(slide.imageUrl) { decodeRoomImageModel(slide.imageUrl) }
+                        AsyncImage(
+                            model = bannerModel,
+                            contentDescription = slide.headline,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            error = painterResource(id = R.drawable.img_hero_mancherial),
+                            placeholder = painterResource(id = R.drawable.img_hero_mancherial)
+                        )
+                    } else if (slide.drawableRes != null) {
+                        Image(
+                            painter = painterResource(id = slide.drawableRes),
+                            contentDescription = slide.headline,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Black.copy(alpha = 0.08f),
+                                        Color.Black.copy(alpha = 0.68f)
+                                    )
+                                )
+                            )
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 14.dp, end = 128.dp, bottom = 22.dp)
+                    ) {
+                        Text(
+                            text = slide.headline,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = slide.subline,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                color = TealAccent,
+                shape = RoundedCornerShape(50),
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onPostRoomClick() }
+                    .minimumInteractiveComponentSize()
+                    .testTag("hero_post_room_button")
+            ) {
+                Text(
+                    text = "+ Post Room",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+
+            if (slides.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 14.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    repeat(slides.size) { idx ->
+                        val selected = pagerState.currentPage == idx
+                        Box(
+                            modifier = Modifier
+                                .height(5.dp)
+                                .width(if (selected) 18.dp else 5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (selected) Color(0xFFFDE047) else Color.White.copy(alpha = 0.55f)
+                                )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickActionTile(
+    icon: ImageVector,
+    title: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, LavenderSurfaceVariant),
+        shadowElevation = 2.dp,
+        modifier = modifier.minimumInteractiveComponentSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = accentColor.copy(alpha = 0.14f),
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+

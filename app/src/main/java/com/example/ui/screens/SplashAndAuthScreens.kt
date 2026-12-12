@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,9 +28,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apartment
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,7 +44,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,14 +59,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
@@ -73,9 +81,12 @@ import com.example.model.AppLanguage
 import com.example.model.UserRole
 import com.example.ui.components.GoogleSignInButton
 import com.example.ui.components.LanguageTogglePill
+import com.example.ui.theme.AmberPending
+import com.example.ui.theme.EmeraldAvailable
 import com.example.ui.theme.HeaderGradientBrush
 import com.example.ui.theme.LavenderBackground
 import com.example.ui.theme.LavenderSurfaceVariant
+import com.example.ui.theme.PinkDeep
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.VioletPrimary
 import kotlinx.coroutines.delay
@@ -158,6 +169,12 @@ fun SplashScreen(onFinished: () -> Unit) {
     }
 }
 
+private data class WelcomeLandmarkSlide(
+    val drawableRes: Int,
+    val title: String,
+    val subtitle: String
+)
+
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit
@@ -168,6 +185,27 @@ fun AuthScreen(
     var language by remember { mutableStateOf(AppLanguage.BOTH) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    val landmarkSlides = remember {
+        listOf(
+            WelcomeLandmarkSlide(
+                drawableRes = R.drawable.img_mancherial_chowrasta,
+                title = "Mancherial Town • IB Chowrasta",
+                subtitle = "Rooms near R.P. Road, Market Area & Bus Stand"
+            ),
+            WelcomeLandmarkSlide(
+                drawableRes = R.drawable.img_mancherial_hanuman,
+                title = "Mancherial District Landmarks",
+                subtitle = "Verified rentals in Naspur, ACC, CCC & Ramnagar"
+            ),
+            WelcomeLandmarkSlide(
+                drawableRes = R.drawable.img_hero_mancherial,
+                title = "Find Your Perfect Room",
+                subtitle = "Direct Owners • Zero Brokerage • Instant Call & WhatsApp"
+            )
+        )
+    }
+    val pagerState = rememberPagerState(pageCount = { landmarkSlides.size })
+
     LaunchedEffect(Unit) {
         AuthManager.attemptAutoSignIn(
             context = context,
@@ -176,6 +214,14 @@ fun AuthScreen(
             onUnauthenticated = {},
             scope = scope
         )
+    }
+
+    LaunchedEffect(pagerState) {
+        while (true) {
+            delay(3600)
+            val next = (pagerState.currentPage + 1) % landmarkSlides.size
+            pagerState.animateScrollToPage(next)
+        }
     }
 
     Column(
@@ -193,7 +239,7 @@ fun AuthScreen(
                     shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
                 )
                 .statusBarsPadding()
-                .padding(20.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
             Column {
                 Row(
@@ -201,69 +247,153 @@ fun AuthScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = Strings.appTitle.en,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Color.White
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        // Keep existing Mancherial To-Let app logo intact
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.size(52.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.app_icon_fg_img),
+                                contentDescription = "Mancherial To-Let Logo",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(4.dp)
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
+                                        append("Mancherial ")
+                                    }
+                                    withStyle(SpanStyle(color = Color(0xFFFDE047), fontWeight = FontWeight.ExtraBold)) {
+                                        append("To-Let")
+                                    }
+                                },
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Text(
+                                text = when (language) {
+                                    AppLanguage.EN -> "Find Your Perfect Room"
+                                    AppLanguage.TE -> "మీకు తగిన గదిని సులభంగా వెతకండి"
+                                    AppLanguage.BOTH -> "Find Your Perfect Room • మంచిర్యాల గదులు"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                        }
+                    }
                     LanguageTogglePill(current = language, onSelect = { language = it })
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = Strings.tagline.get(language),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.92f)
-                )
-                Spacer(Modifier.height(16.dp))
-                Image(
-                    painter = painterResource(id = R.drawable.img_hero_mancherial),
-                    contentDescription = "Mancherial homes and rooms",
+
+                Spacer(Modifier.height(14.dp))
+
+                // Stylized Mancherial Landmark Carousel
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp)
-                        .clip(RoundedCornerShape(20.dp)),
-                    contentScale = ContentScale.Crop
-                )
+                        .height(178.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        val slide = landmarkSlides[page]
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Image(
+                                painter = painterResource(id = slide.drawableRes),
+                                contentDescription = slide.title,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Black.copy(alpha = 0.08f),
+                                                Color.Black.copy(alpha = 0.72f)
+                                            )
+                                        )
+                                    )
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(start = 14.dp, end = 14.dp, bottom = 26.dp)
+                            ) {
+                                Text(
+                                    text = slide.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = slide.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.92f)
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        repeat(landmarkSlides.size) { idx ->
+                            val selected = pagerState.currentPage == idx
+                            Box(
+                                modifier = Modifier
+                                    .height(6.dp)
+                                    .width(if (selected) 20.dp else 6.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (selected) Color(0xFFFDE047) else Color.White.copy(alpha = 0.55f)
+                                    )
+                            )
+                        }
+                    }
+                }
             }
         }
 
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Card(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
                         text = when (language) {
-                            AppLanguage.EN -> "Login & Registration"
+                            AppLanguage.EN -> "Sign In & Explore Rooms"
                             AppLanguage.TE -> "లాగిన్ & రిజిస్ట్రేషన్"
-                            AppLanguage.BOTH -> "Login & Registration • లాగిన్ & రిజిస్ట్రేషన్"
+                            AppLanguage.BOTH -> "Find • Rent • Direct Owners"
                         },
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold,
+                        color = VioletPrimary
                     )
-
-                    FeatureHighlightRow(
-                        icon = Icons.Default.HomeWork,
-                        text = "Direct Owner Rooms • Zero Brokerage (బ్రోకరేజ్ లేదు)"
-                    )
-                    FeatureHighlightRow(
-                        icon = Icons.Default.VerifiedUser,
-                        text = "Admin-Approved Listings & Owner Verification"
-                    )
-                    FeatureHighlightRow(
-                        icon = Icons.Default.CheckCircle,
-                        text = "Call, WhatsApp, Save Favourites & Map Navigation"
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
                     GoogleSignInButton(
                         text = Strings.signInGoogle.get(language),
@@ -299,6 +429,34 @@ fun AuthScreen(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+
+                    FeatureHighlightPill(
+                        icon = Icons.Default.Search,
+                        badgeColor = EmeraldAvailable,
+                        text = "Rooms Search (Any Location in Mancherial)"
+                    )
+                    FeatureHighlightPill(
+                        icon = Icons.Default.HomeWork,
+                        badgeColor = VioletPrimary,
+                        text = "Owners Add Rooms • Zero Brokerage"
+                    )
+                    FeatureHighlightPill(
+                        icon = Icons.Default.VerifiedUser,
+                        badgeColor = AmberPending,
+                        text = "Admin Approval for Safe Listings"
+                    )
+                    FeatureHighlightPill(
+                        icon = Icons.Default.Favorite,
+                        badgeColor = PinkDeep,
+                        text = "Save Favourite Rooms"
+                    )
+                    FeatureHighlightPill(
+                        icon = Icons.Default.Call,
+                        badgeColor = TealAccent,
+                        text = "Contact Owner (Call / WhatsApp / Maps)"
+                    )
                 }
             }
         }
@@ -306,23 +464,42 @@ fun AuthScreen(
 }
 
 @Composable
-private fun FeatureHighlightRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun FeatureHighlightPill(
+    icon: ImageVector,
+    badgeColor: Color,
     text: String
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = TealAccent,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
-        )
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = LavenderSurfaceVariant.copy(alpha = 0.42f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = badgeColor,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 

@@ -71,12 +71,51 @@ fun openWhatsAppDirect(context: Context, phone: String, customMessage: String) {
     }
 }
 
-fun openGoogleMaps(context: Context, lat: Double, lng: Double, label: String) {
-    val encodedLabel = Uri.encode(label)
-    val geoUri = Uri.parse("geo:$lat,$lng?q=$lat,$lng($encodedLabel)")
+fun buildGoogleMapsGeoUri(
+    lat: Double,
+    lng: Double,
+    label: String,
+    addressQuery: String = "",
+    useAddressSearchFirst: Boolean = false
+): String {
+    val cleanQuery = addressQuery.trim()
+    return if (useAddressSearchFirst && cleanQuery.isNotBlank()) {
+        val encodedQuery = Uri.encode(cleanQuery)
+        "geo:0,0?q=$encodedQuery"
+    } else {
+        val pinLabel = if (cleanQuery.isNotBlank()) "$label — $cleanQuery" else label
+        val encodedLabel = Uri.encode(pinLabel.trim())
+        "geo:$lat,$lng?q=$lat,$lng($encodedLabel)"
+    }
+}
+
+fun buildGoogleMapsWebUrl(
+    lat: Double,
+    lng: Double,
+    addressQuery: String = "",
+    useAddressSearchFirst: Boolean = false
+): String {
+    val cleanQuery = addressQuery.trim()
+    return if (useAddressSearchFirst && cleanQuery.isNotBlank()) {
+        val encoded = java.net.URLEncoder.encode(cleanQuery, "UTF-8").replace("+", "%20")
+        "https://www.google.com/maps/search/?api=1&query=$encoded"
+    } else {
+        "https://www.google.com/maps/search/?api=1&query=$lat,$lng"
+    }
+}
+
+fun openGoogleMaps(
+    context: Context,
+    lat: Double,
+    lng: Double,
+    label: String,
+    addressQuery: String = "",
+    useAddressSearchFirst: Boolean = false
+) {
+    val geoUri = Uri.parse(buildGoogleMapsGeoUri(lat, lng, label, addressQuery, useAddressSearchFirst))
     val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
     runCatching { context.startActivity(mapIntent) }.onFailure {
-        val webUri = Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng")
+        val webUri = Uri.parse(buildGoogleMapsWebUrl(lat, lng, addressQuery, useAddressSearchFirst))
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, webUri)) }.onFailure {
             Toast.makeText(context, "No Maps app found", Toast.LENGTH_SHORT).show()
         }

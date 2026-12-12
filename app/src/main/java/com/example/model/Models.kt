@@ -499,12 +499,34 @@ val MANCHERIAL_LOCALITY_COORDS = listOf(
     LocalityCoord("CCC", 18.8878, 79.4712),
     LocalityCoord("Hajipur", 18.8978, 79.3879),
     LocalityCoord("Garmilla", 18.8801, 79.4310),
+    LocalityCoord("Ramnagar", 18.8768, 79.4392),
+    LocalityCoord("Kyathanpally", 18.9196, 79.4596),
+    LocalityCoord("IB Colony", 18.8746, 79.4508),
+    LocalityCoord("Reddy Colony", 18.8758, 79.4465),
+    LocalityCoord("High Tech City", 18.8855, 79.4415),
+    LocalityCoord("Srirampur", 18.8594, 79.4932),
+    LocalityCoord("Bellampally", 19.0561, 79.4926),
+    LocalityCoord("Luxettipet", 18.8673, 79.2089),
+    LocalityCoord("Mandamarri", 18.9822, 79.4810),
     LocalityCoord("Other Areas", 18.8714, 79.4443)
 )
 
 fun coordsForLocality(locality: String): Pair<Double, Double> {
+    val clean = locality.trim()
     val found = MANCHERIAL_LOCALITY_COORDS.firstOrNull {
-        it.name.equals(locality, ignoreCase = true)
+        it.name.equals(clean, ignoreCase = true)
+    } ?: MANCHERIAL_LOCALITY_COORDS.firstOrNull {
+        clean.isNotBlank() && it.name != "Other Areas" && clean.contains(it.name, ignoreCase = true)
     }
     return if (found != null) found.lat to found.lng else 18.8714 to 79.4443
 }
+
+fun isDefaultLocalityCoords(locality: String, latitude: Double, longitude: Double): Boolean {
+    val locCoords = coordsForLocality(locality)
+    val matchesLocalityDefault = kotlin.math.abs(latitude - locCoords.first) < 0.00025 &&
+        kotlin.math.abs(longitude - locCoords.second) < 0.00025
+    val matchesTownDefault = kotlin.math.abs(latitude - 18.8714) < 0.00025 &&
+        kotlin.math.abs(longitude - 79.4443) < 0.00025
+    return matchesLocalityDefault || matchesTownDefault
+}
+

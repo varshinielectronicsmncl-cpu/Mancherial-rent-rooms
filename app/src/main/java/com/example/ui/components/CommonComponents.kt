@@ -86,6 +86,7 @@ fun MancherialGradientHeader(
     unreadNotifications: Int = 0,
     onNotificationsClick: (() -> Unit)? = null,
     onBackClick: (() -> Unit)? = null,
+    showLogoBadge: Boolean = false,
     modifier: Modifier = Modifier,
     extraContent: @Composable () -> Unit = {}
 ) {
@@ -117,6 +118,24 @@ fun MancherialGradientHeader(
                             tint = Color.White
                         )
                     }
+                } else if (showLogoBadge) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.app_icon_fg_img),
+                            contentDescription = "Mancherial To-Let Logo",
+                            modifier = Modifier
+                                .size(42.dp)
+                                .padding(3.dp)
+                                .clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
