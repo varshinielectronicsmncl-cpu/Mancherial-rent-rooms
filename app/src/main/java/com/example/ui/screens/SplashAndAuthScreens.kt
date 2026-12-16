@@ -186,7 +186,7 @@ fun AuthScreen(
         listOf(
             WelcomeLandmarkSlide(
                 drawableRes = R.drawable.img_mancherial_chowrasta,
-                title = "Mancherial Town • IB Chowrasta",
+                title = "Mancherial District • IB Chowrasta",
                 subtitle = "Rooms near R.P. Road, Market Area & Bus Stand"
             ),
             WelcomeLandmarkSlide(
