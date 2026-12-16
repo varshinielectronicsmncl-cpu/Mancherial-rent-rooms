@@ -568,6 +568,18 @@ fun HomeScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
+                        } else if (filteredRooms.isNotEmpty()) {
+                            TextButton(
+                                onClick = onOpenSearchClick,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "View All →",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = VioletPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }

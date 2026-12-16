@@ -252,7 +252,7 @@ data class AppSettings(
     ),
     val maintenanceMode: Boolean = false,
     val supportPhone: String = "+91 90000 00000",
-    val supportEmail: String = "varshinielectronics.mncl@gmail.com",
+    val supportEmail: String = "mancherialtolet@gmail.com",
     val paidModeEnabled: Boolean = false,
     val paidFeeAmountInr: Long = 100L,
     val paidScope: String = PaidScope.OWNER_LISTING.name,

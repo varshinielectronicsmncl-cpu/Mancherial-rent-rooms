@@ -40,14 +40,14 @@ Safety Note: Please inspect the room and meet the owner in person before paying 
 - **App or Game:** `App`
 - **Free or Paid:** `Free`
 - **Category:** `House & Home`
-- **Developer Contact Email:** `varshinielectronics.mncl@gmail.com`
+- **Developer Contact Email:** `mancherialtolet@gmail.com`
 
 ---
 
 ## 3. Data Safety Form — Exact Answers (Play Console)
 1. **Does your app collect or share any of the required user data types?** → `Yes`
 2. **Is all user data collected encrypted in transit?** → `Yes` (Firebase HTTPS/TLS)
-3. **Do you provide a way for users to request that their data is deleted?** → `Yes` (Email `varshinielectronics.mncl@gmail.com` / in-app listing delete)
+3. **Do you provide a way for users to request that their data is deleted?** → `Yes` (Email `mancherialtolet@gmail.com` / in-app listing delete)
 4. **Data types to select (`Collected`, NOT Shared, Required for App Functionality):**
    - **Personal info:** `Name`, `Email address`, `Phone number` (Account management & App functionality)
    - **Photos and videos:** `Photos` (User-uploaded room photos — App functionality)
@@ -62,7 +62,7 @@ Safety Note: Please inspect the room and meet the owner in person before paying 
 1. **Privacy Policy లింక్ (Free 2 Minutes):**
    - మీ GitHub లో ఒక పబ్లిక్ రిపోజిటరీ (ఉదా: `mancherial-tolet-privacy`) క్రియేట్ చేసి `playstore-assets/privacy-policy.html` ని `index.html` పేరుతో అప్‌లోడ్ చేయండి → **Settings → Pages → Main Branch → Save** నొక్కితే ఉచిత `https://...github.io/...` లింక్ వస్తుంది. అదే Play Console Privacy Policy లో పేస్ట్ చేయండి.
 2. **Play Console $25 Account క్రియేట్ చేయండి:**
-   - [play.google.com/console](https://play.google.com/console) లో `varshinielectronics.mncl@gmail.com` తో $25 చెల్లించి Developer Profile పూర్తి చేయండి (Personal లేదా Organization).
+   - [play.google.com/console](https://play.google.com/console) లో `mancherialtolet@gmail.com` తో $25 చెల్లించి Developer Profile పూర్తి చేయండి (Personal లేదా Organization).
    - గమనిక: కొత్త Personal accounts కు Google rules ప్రకారం Play Store Production కి ముందు **12 మంది testers తో 14 రోజులు Closed Testing** అడుగుతుంది (Organization account అయితే నేరుగా Production వస్తుంది).
 3. **Signed `.aab` ఫైల్ తీయడం:**
    - **AI Studio → Settings / Export** మెనూ నుండి **Generate Release AAB** చేయండి (లేదా GitHub లోకి ఎక్స్‌పోర్ట్ చేసి `./gradlew bundleRelease` తో మీ Upload Keystore ఉపయోగించి `.aab` తీసుకోండి).

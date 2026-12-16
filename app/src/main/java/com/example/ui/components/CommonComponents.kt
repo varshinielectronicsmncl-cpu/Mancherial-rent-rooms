@@ -123,28 +123,47 @@ fun MancherialGradientHeader(
                         shape = CircleShape,
                         color = Color.White,
                         shadowElevation = 4.dp,
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.app_icon_fg_img),
                             contentDescription = "Mancherial To-Let Logo",
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(48.dp)
                                 .padding(3.dp)
                                 .clip(CircleShape),
                             contentScale = ContentScale.Crop
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (showLogoBadge) {
+                        Text(
+                            text = if (language == AppLanguage.TE) "మంచిర్యాల" else "Mancherial",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (language == AppLanguage.TE) "టూ-లెట్" else "To-Let",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFFDE047),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     if (!subtitle.isNullOrBlank()) {
                         Text(
                             text = subtitle,

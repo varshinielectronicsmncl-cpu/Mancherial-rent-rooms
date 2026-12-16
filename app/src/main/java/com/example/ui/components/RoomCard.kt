@@ -1,21 +1,21 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -33,10 +33,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -47,28 +45,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.util.decodeRoomImageModel
 import com.example.i18n.Strings
 import com.example.model.AppLanguage
 import com.example.model.RoomAvailability
 import com.example.model.RoomListing
-import com.example.ui.theme.AmberContainer
-import com.example.ui.theme.AmberPending
+import com.example.ui.theme.CoralBooked
 import com.example.ui.theme.LavenderBorder
 import com.example.ui.theme.LavenderSurfaceVariant
 import com.example.ui.theme.PinkDeep
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.VioletPrimary
 import com.example.ui.theme.WhatsAppGreen
+import com.example.util.decodeRoomImageModel
 import com.example.util.formatInr
 import com.example.util.formatPostedDate
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoomListingCard(
     room: RoomListing,
@@ -87,306 +87,304 @@ fun RoomListingCard(
             .fillMaxWidth()
             .clickable { onViewDetails() }
             .testTag("room_card_${room.roomId}"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, LavenderBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
-        Column {
-            // Photo Header
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(190.dp)
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                val mainPhoto = room.images.firstOrNull()
-                if (!mainPhoto.isNullOrBlank()) {
-                    val imageModel = remember(mainPhoto) { decodeRoomImageModel(mainPhoto) }
-                    AsyncImage(
-                        model = imageModel,
-                        contentDescription = room.title,
-                        modifier = Modifier.fillMaxWidth().height(190.dp),
-                        contentScale = ContentScale.Crop,
-                        error = painterResource(id = R.drawable.img_room_placeholder),
-                        placeholder = painterResource(id = R.drawable.img_room_placeholder)
-                    )
-                } else {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_room_placeholder),
-                        contentDescription = room.title,
-                        modifier = Modifier.fillMaxWidth().height(190.dp),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-
-                // Top Row: Room Type + Availability + Favourite Heart
-                Row(
+                // Left Square/Rounded Room Photo Thumbnail
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                        .size(116.dp)
+                        .clip(RoundedCornerShape(14.dp))
                 ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        StatusChip(
-                            text = Strings.localizeOption(room.roomType, language),
-                            containerColor = Color.White.copy(alpha = 0.94f),
-                            contentColor = VioletPrimary
+                    val mainPhoto = room.images.firstOrNull()
+                    if (!mainPhoto.isNullOrBlank()) {
+                        val imageModel = remember(mainPhoto) { decodeRoomImageModel(mainPhoto) }
+                        AsyncImage(
+                            model = imageModel,
+                            contentDescription = room.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            error = painterResource(id = R.drawable.img_room_placeholder),
+                            placeholder = painterResource(id = R.drawable.img_room_placeholder)
                         )
-                        AvailabilityBadge(isAvailable = isAvailable, language = language)
-                        if (room.featured) {
-                            StatusChip(
-                                text = "Featured",
-                                containerColor = AmberContainer,
-                                contentColor = AmberPending,
-                                showFeaturedIcon = true
+                    } else {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_room_placeholder),
+                            contentDescription = room.title,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    }
+
+                    if (room.images.size > 1) {
+                        Surface(
+                            color = Color.Black.copy(alpha = 0.62f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(5.dp)
+                        ) {
+                            Text(
+                                text = "${room.images.size} photos",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
 
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.92f),
-                        shadowElevation = 2.dp
+                    if (room.featured) {
+                        Surface(
+                            color = Color(0xFFFDE047),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(5.dp)
+                        ) {
+                            Text(
+                                text = "Featured",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF3B0764),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Right Column: For Rent + More Details box + Heart, Price, Room Summary
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isAvailable) VioletPrimary else CoralBooked
+                            ) {
+                                Text(
+                                    text = if (isAvailable) {
+                                        if (language == AppLanguage.TE) "అద్దెకు" else "For Rent"
+                                    } else {
+                                        if (language == AppLanguage.TE) "బుక్ అయింది" else "Booked"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+
+                            // "More Details" box right beside "For Rent"
+                            Surface(
+                                onClick = onViewDetails,
+                                shape = RoundedCornerShape(8.dp),
+                                color = LavenderSurfaceVariant.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, VioletPrimary.copy(alpha = 0.55f)),
+                                modifier = Modifier.testTag("view_details_button_${room.roomId}")
+                            ) {
+                                Text(
+                                    text = if (language == AppLanguage.TE) "మరిన్ని వివరాలు" else "More Details",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VioletPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = onToggleFavourite,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(34.dp)
                                 .testTag("fav_button_${room.roomId}")
                         ) {
                             Icon(
                                 imageVector = if (isFavourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = if (isFavourite) "Remove Favourite" else "Add Favourite",
-                                tint = if (isFavourite) PinkDeep else VioletPrimary
+                                tint = if (isFavourite) PinkDeep else VioletPrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
-                }
 
-                // Bottom Overlay: Rent Badge + Photo count / Posted date
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.BottomCenter)
-                        .background(Color.Black.copy(alpha = 0.35f))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RentBadge(monthlyRent = room.monthlyRent)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (room.images.size > 1) {
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.55f),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = "${room.images.size} photos",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    // Price: ₹3,750 / Month
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(
+                                SpanStyle(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 20.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
+                            ) {
+                                append(formatInr(room.monthlyRent))
                             }
-                            Spacer(Modifier.width(6.dp))
-                        }
+                            withStyle(
+                                SpanStyle(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                append(if (language == AppLanguage.TE) " / నెలకు" else " / Month")
+                            }
+                        },
+                        maxLines = 1
+                    )
+
+                    // Room Type & Title
+                    Text(
+                        text = "${Strings.localizeOption(room.roomType, language)} • ${room.title}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    // Locality & Address
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            tint = PinkDeep,
+                            modifier = Modifier.padding(top = 2.dp).size(14.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
                         Text(
-                            text = formatPostedDate(room.createdAt),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White
+                            text = if (room.address.isNotBlank()) "${room.address}, ${room.locality}" else room.locality,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            // Card Details Body
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = room.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (room.ownerVerified) {
-                        Spacer(Modifier.width(8.dp))
-                        VerifiedOwnerBadge(language = language)
+            HorizontalDivider(
+                color = LavenderBorder.copy(alpha = 0.7f),
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+
+            // Slim bottom row: Tenant / Advance / Verified on left + Call / WhatsApp / Report on right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (room.ownerVerified) {
+                            Icon(
+                                imageVector = Icons.Default.Verified,
+                                contentDescription = "Verified Owner",
+                                tint = TealAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = "Adv: ${formatInr(room.advanceAmount)} • ${Strings.localizeOption(room.tenantPreference, language)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TealAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                }
-
-                Spacer(Modifier.height(6.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.LocationOn,
-                        contentDescription = null,
-                        tint = PinkDeep,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = "${room.locality} • ${room.address}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "${room.furnishing} • ${formatPostedDate(room.createdAt)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.width(6.dp))
 
-                // Key rental metrics grid
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(LavenderSurfaceVariant.copy(alpha = 0.6f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    MetricItem(
-                        label = Strings.advanceDeposit.en,
-                        value = formatInr(room.advanceAmount)
-                    )
-                    MetricItem(
-                        label = Strings.maintenance.en,
-                        value = if (room.maintenance == 0L) "Included" else formatInr(room.maintenance)
-                    )
-                    MetricItem(
-                        label = Strings.furnished.en,
-                        value = room.furnishing
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "For: ${Strings.localizeOption(room.tenantPreference, language)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TealAccent,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    TextButton(
-                        onClick = onReportListing,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Flag,
-                            contentDescription = "Report Listing",
-                            modifier = Modifier.size(15.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = Strings.reportListing.get(language),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = LavenderBorder, modifier = Modifier.padding(vertical = 6.dp))
-
-                // Action Buttons Row: View Details, Call Owner, WhatsApp
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onViewDetails,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .testTag("view_details_button_${room.roomId}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Visibility,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = Strings.viewDetails.en,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
-                    }
                     Button(
                         onClick = onCallOwner,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = VioletPrimary),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 38.dp)
                             .testTag("call_owner_button_${room.roomId}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Call,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = "Call Owner",
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "Call",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
-                        )
+                        Text("Call", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
+
                     Button(
                         onClick = onWhatsAppOwner,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                         modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 38.dp)
                             .testTag("whatsapp_owner_button_${room.roomId}")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Chat,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = "WhatsApp Owner",
+                            modifier = Modifier.size(15.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "WhatsApp",
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1
+                        Text("WhatsApp", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+
+                    IconButton(
+                        onClick = onReportListing,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("report_listing_button_${room.roomId}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Flag,
+                            contentDescription = Strings.reportListing.get(language),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun MetricItem(label: String, value: String) {
-    Column {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

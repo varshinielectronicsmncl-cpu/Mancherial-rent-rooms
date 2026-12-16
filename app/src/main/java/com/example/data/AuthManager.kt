@@ -33,7 +33,7 @@ import java.security.SecureRandom
 
 object AuthManager {
     private const val TAG = "Auth"
-    const val BOOTSTRAPPED_ADMIN_EMAIL = "varshinielectronics.mncl@gmail.com"
+    const val BOOTSTRAPPED_ADMIN_EMAIL = "mancherialtolet@gmail.com"
     private const val PREF_ADMIN_SEC = "mancherial_admin_security_prefs"
     private const val KEY_LAST_SESSION_WAS_ADMIN = "last_session_was_admin"
 

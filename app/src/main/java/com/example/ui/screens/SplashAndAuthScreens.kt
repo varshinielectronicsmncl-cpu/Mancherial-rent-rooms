@@ -66,12 +66,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
@@ -271,15 +268,16 @@ fun AuthScreen(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = buildAnnotatedString {
-                                    withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.ExtraBold)) {
-                                        append("Mancherial ")
-                                    }
-                                    withStyle(SpanStyle(color = Color(0xFFFDE047), fontWeight = FontWeight.ExtraBold)) {
-                                        append("To-Let")
-                                    }
-                                },
-                                style = MaterialTheme.typography.headlineSmall
+                                text = "Mancherial",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "To-Let",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFFFDE047)
                             )
                             Text(
                                 text = when (language) {
@@ -287,7 +285,7 @@ fun AuthScreen(
                                     AppLanguage.TE -> "మీకు తగిన గదిని సులభంగా వెతకండి"
                                     AppLanguage.BOTH -> "Find Your Perfect Room • మంచిర్యాల గదులు"
                                 },
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.92f)
                             )
                         }
